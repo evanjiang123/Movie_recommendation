@@ -1,0 +1,26 @@
+FROM python:3.11
+
+# the container working directory
+WORKDIR /app 
+
+# For the healthcheck
+RUN apt-get update && apt-get install -y curl ca-certificates
+
+# get the requirements
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+# app code and the model
+COPY app.py ./
+COPY model.pkl ./  
+
+# the port 8080
+EXPOSE 8080 
+
+# tell docker how to tell if the container is healthy
+# check every 30 sec, fail if takes more than 5 sec, try 3 times and if it all fails, then make the container unhealthy
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD curl -fsS http://127.0.0.1:8080/health || exit 1
+
+# run Flask dev server
+CMD ["python", "app.py"]
+
