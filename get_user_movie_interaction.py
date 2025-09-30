@@ -38,4 +38,4 @@ if __name__ == "__main__":
     movie_info_df["movie_id"] = df["movie_id"].values
     movie_info_df.to_csv("movies.csv", index=False)
 
-    print("✅ Created user.csv and movie.csv successfully!")
+    print("Created user.csv and movie.csv successfully!")
