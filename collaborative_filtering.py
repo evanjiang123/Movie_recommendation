@@ -2,9 +2,12 @@ from surprise import Reader, Dataset
 import pandas as pd
 from surprise import Dataset, Reader, SVD, KNNBasic, accuracy
 from surprise.model_selection import train_test_split
+import pickle
+from surprise.model_selection import GridSearchCV
 
 ratings = pd.read_csv('explicit_ratings_from_kafka.csv')
 movies = pd.read_csv("movies.csv")
+movies = movies[movies['message']!="movie not found"]
 ratings.head()
 
 # Surprise needs: user, item, rating
@@ -17,12 +20,16 @@ trainset, testset = train_test_split(data, test_size=0.2, random_state=42)
 svd = SVD()
 svd.fit(trainset)
 predictions_svd = svd.test(testset)
+with open('svd_model.pkl', 'wb') as f:
+    pickle.dump(svd, f)
 
 # Item-based CF
 sim_options = {'name': 'cosine', 'user_based': False}   # for collaborative filtering
 knn_item = KNNBasic(sim_options=sim_options)
 knn_item.fit(trainset)
 predictions_knn = knn_item.test(testset)
+with open('knn_model.pkl', 'wb') as f:
+    pickle.dump(knn_item, f)
 
 
 def evaluate(predictions, name="Model"):
