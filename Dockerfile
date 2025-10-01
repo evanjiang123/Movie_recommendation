@@ -12,7 +12,7 @@ RUN pip install -r requirements.txt
 
 # app code and the model
 COPY app.py ./
-COPY model.pkl ./  
+COPY svd_model.pkl ./  
 
 # the port 8080
 EXPOSE 8080 
