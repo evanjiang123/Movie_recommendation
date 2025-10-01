@@ -10,6 +10,10 @@ RUN apt-get update && apt-get install -y curl ca-certificates
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+COPY explicit_ratings_from_kafka.csv .
+COPY movies.csv .
+COPY users.csv .
+
 # app code and the model
 COPY app.py ./
 COPY svd_model.pkl ./  
