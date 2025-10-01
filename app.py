@@ -1,22 +1,42 @@
 from flask import Flask
 import requests
+import pickle
+import pandas as pd
 
 app = Flask(__name__)
 
-# Load trained model
+with open('svd_model.pkl', 'rb') as f:                      # load trained model
+    model = pickle.load(f)
+
+ratings = pd.read_csv('explicit_ratings_from_kafka.csv')    # load collected data
+movies = pd.read_csv("movies.csv")
+movies = movies[movies['message']!="movie not found"]
+
 
 @app.route("/recommend/<int:user_id>")
 def recommend(user_id):
-
     try:
-        user_response = requests.get(f'http://fall2025-comp585.cs.mcgill.ca:8080/user/{user_id}', timeout=5)
+        user_response = requests.get(f'http://fall2025-comp585.cs.mcgill.ca:8080/user/{user_id}', timeout=5)        # fetch user information from the API
 
         if user_response.status_code == 200:
             user_data = user_response.json()
 
             if 'user_id' in user_data:
-                movie_ids = [1034, 2045, 3021]   # Change this to ask trained model for recommendations
-                return ','.join(map(str, movie_ids))
+                rated_strings = ratings[ratings['user_id'] == user_id]['movie_id'].tolist()                           # get the movies the user has already rated
+                movie_strings = movies['movie_id'].dropna().unique()                                                  # get all available movies
+
+                predictions = []
+                for movie_string in movie_strings:                           
+                    if movie_string not in rated_strings:                                 
+                        pred = model.predict(user_id, movie_string)                                                  
+                        predictions.append((movie_string,pred.est))
+
+                predictions.sort(key=lambda x: x[1], reverse=True)                                                    # sort by predicted rating (highest to lowest)
+
+                top_movie_strings = [m for m, _ in predictions[:20]]                                                  # get top 20 movie strings recommendations
+                tmdb_ids = movies[movies['movie_id'].isin(top_movie_strings)]['tmdb_id'].drop_duplicates().tolist()   # map string movie IDs to numeric tmdb IDs
+                tmdb_ids = [int(x) for x in tmdb_ids]
+                return ','.join(map(str, tmdb_ids))
             
             elif 'message' in user_data:
                 return user_data['message']
@@ -28,11 +48,11 @@ def recommend(user_id):
 
 
 @app.route("/health")
-def health_check():
+def health_check():                  # verify if the service is running
     return "Service is running!"
 
 @app.route("/")
-def home():
+def home():                          # basic service information
     return "Movie Recommendation Service - Use /recommend/user_id"
 
 if __name__ == '__main__':
