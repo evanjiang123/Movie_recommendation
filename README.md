@@ -27,3 +27,9 @@ TEAM-2/
 ├── README.md                   
 ├── requirements.txt            
 └── workflow.md    
+
+
+We containerize the inference service with Docker. To do a health check on the container, and obtain a recommendation:
+
+curl http://fall2025-comp585-2.cs.mcgill.ca:8080/health
+curl http://fall2025-comp585-2.cs.mcgill.ca:8080/recommend/{USER-ID}
