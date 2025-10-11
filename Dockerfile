@@ -2,6 +2,7 @@ FROM python:3.10
 
 # the container working directory
 WORKDIR /app 
+ENV PYTHONPATH=/app
 
 # For the healthcheck
 RUN apt-get update && apt-get install -y curl ca-certificates
@@ -15,8 +16,10 @@ COPY movies.csv .
 COPY users.csv .
 
 # app code and the model
+COPY *.py ./
 COPY app.py ./
 COPY svd_model.pkl ./  
+COPY tests/ /app/tests/
 
 # the port 8080
 EXPOSE 8080 
