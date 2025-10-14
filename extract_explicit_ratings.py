@@ -5,12 +5,13 @@ from kafka import KafkaConsumer
 
 def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100000, team_number=2):
     full_topic = f"movielog{team_number}"
+    # set to 0
     ratings_extracted=0
     try:
         consumer = KafkaConsumer(
             full_topic,
             bootstrap_servers=[kafka_server],
-            auto_offset_reset='latest',
+            auto_offset_reset='latest', # add comma
             enable_auto_commit=True,
             group_id='explicit_rating_extractor',
             value_deserializer=lambda x: x.decode('utf-8') if x else None
