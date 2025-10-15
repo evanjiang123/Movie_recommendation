@@ -1,0 +1,66 @@
+import sys
+import os
+import pickle
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from app import app
+
+def test_health_endpoint():
+    client = app.test_client()
+    response = client.get('/health')
+    assert response.status_code == 200
+
+def test_home_endpoint():
+    client = app.test_client()
+    response = client.get('/')
+    assert response.status_code == 200
+
+def test_recommend_endpoint():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    assert response.status_code == 200
+
+def test_recommend_returns():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    assert len(response.data) > 0
+
+def test_model_file_exists():
+    assert os.path.exists('svd_model.pkl')
+
+def test_model_file_loads():
+    with open('svd_model.pkl','rb') as f:
+        model = pickle.load(f)
+    assert model is not None
+
+def test_user_integer():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    assert response.status_code == 200
+
+def test_user_id_float():
+    client = app.test_client()
+    response = client.get('/recommend/100.5')
+    assert response.status_code == 404
+
+def test_user_id_string():
+    client = app.test_client()
+    response = client.get('/recommend/abc')
+    assert response.status_code == 404
+
+def test_user_id_zero():
+    client = app.test_client()
+    response = client.get('/recommend/0')
+    assert response.status_code == 200
+    assert len(response.data) > 0
+
+def test_user_id_positive():
+    client = app.test_client()
+    response = client.get('/recommend/-1')
+    assert response.status_code == 404
+
+def test_user_id_large():
+    client = app.test_client()
+    response = client.get('/recommend/999999999999')
+    assert response.status_code == 200
+    assert len(response.data) > 0
