@@ -8,7 +8,7 @@ pandas==2.0.3
 
 scikit-surprise==1.1.3
 
-# testing dependencies
+#add installation of dependencies for testing
 
 pytest
 

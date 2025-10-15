@@ -1,6 +1,8 @@
+# Testing pre training data/data extraction for correctness, completeness, and missing values
 import pandas as pd
 from pathlib import Path
 
+# repo root
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #path to csv file produced by extract_explicit_ratings

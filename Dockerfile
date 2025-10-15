@@ -12,6 +12,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY explicit_ratings_from_kafka.csv .
+#make csv data files visible to container
 COPY movies.csv .
 COPY users.csv .
 
@@ -19,6 +20,7 @@ COPY users.csv .
 COPY *.py ./
 COPY app.py ./
 COPY svd_model.pkl ./  
+# make tests directory visible to container
 COPY tests/ /app/tests/
 
 # the port 8080
