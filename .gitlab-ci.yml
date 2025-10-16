@@ -6,6 +6,11 @@ test-all:
   image: docker:latest
   services:
     - docker:dind
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: 1
+    DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
   script:
     - docker build -t comp585-recommender:ci .
     - docker run comp585-recommender:ci pytest tests/ -v
