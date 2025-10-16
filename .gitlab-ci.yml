@@ -1,0 +1,12 @@
+stages:
+  - test
+
+test-all:
+  stage: test
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - docker build -t comp585-recommender:ci .
+    - docker run comp585-recommender:ci pytest tests/ -v
+    - docker run comp585-recommender:ci pytest tests/ --cov=app --cov-report=term
