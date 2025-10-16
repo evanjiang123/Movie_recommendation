@@ -64,3 +64,16 @@ def test_user_id_large():
     response = client.get('/recommend/999999999999')
     assert response.status_code == 200
     assert len(response.data) > 0
+
+
+def test_valid_recommendation_format():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    assert ',' in response.data.decode('utf-8')
+
+def test_consistent_recommendation():
+    client = app.test_client()
+    response1 = client.get('/recommend/100')
+    response2 = client.get('/recommend/100')
+    assert response1.data == response2.data
+
