@@ -3,15 +3,10 @@ stages:
 
 test-all:
   stage: test
-  image: docker:latest
-  services:
-    - docker:dind
-  variables:
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_TLS_VERIFY: 1
-    DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
+  image: python:3.10
+  before_script:
+    - pip install -r requirements.txt
+    - pip install pytest pytest-cov
   script:
-    - docker build -t comp585-recommender:ci .
-    - docker run comp585-recommender:ci pytest tests/ -v
-    - docker run comp585-recommender:ci pytest tests/ --cov=app --cov-report=term
+    - pytest tests/ -v --disable-warnings
+    - pytest tests/ --cov=app --cov-report=term
