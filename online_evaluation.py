@@ -2,23 +2,20 @@
 """
 Online Evaluation Script for Movie Recommendation System
 
-This script runs continuously, evaluating online metrics every hour:
+This script evaluates online metrics on-demand:
 1. Reads recommendation logs from the Docker container
-2. Monitors Kafka stream for user rating events
+2. Reads all user rating events from Kafka stream (from the beginning)
 3. Matches recommendations to ratings to compute online metrics
-4. Outputs metrics for monitoring dashboard
+4. Outputs metrics and saves to JSON files
 
 Usage:
-    python3 online_evaluation.py                    # Run once
-    python3 online_evaluation.py --continuous       # Run hourly forever
-    nohup python3 online_evaluation.py --continuous &  # Run in background
+    python3 online_evaluation.py
 """
 
 import subprocess
 import json
 import re
 import time
-import argparse
 from datetime import datetime, timedelta
 from collections import defaultdict
 from kafka import KafkaConsumer
@@ -73,11 +70,12 @@ def load_recommendations_from_container(container_name='movie-rec'):
         return {}
 
 
-def collect_ratings_from_kafka(duration_seconds=60, kafka_server='fall2025-comp585.cs.mcgill.ca:9092'):
+def collect_ratings_from_kafka(max_duration_seconds=300, kafka_server='fall2025-comp585.cs.mcgill.ca:9092'):
     """
-    Collect rating events from Kafka stream.
+    Collect all rating events from Kafka stream from the beginning.
+    Reads until no new messages for 5 seconds or max duration reached.
     """
-    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Collecting ratings from Kafka ({duration_seconds}s)...")
+    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Collecting all ratings from Kafka (from beginning)...")
 
     user_ratings = defaultdict(list)
 
@@ -85,40 +83,55 @@ def collect_ratings_from_kafka(duration_seconds=60, kafka_server='fall2025-comp5
         consumer = KafkaConsumer(
             'movielog2',
             bootstrap_servers=[kafka_server],
-            auto_offset_reset='latest',
+            auto_offset_reset='earliest',  # Start from the very beginning
+            enable_auto_commit=False,  # Don't save position
             value_deserializer=lambda x: x.decode('utf-8') if x else None
         )
 
         count = 0
         start_time = time.time()
+        last_message_time = time.time()
+        idle_threshold = 5  # Stop if no messages for 5 seconds
 
-        # Poll for messages until duration expires
-        while time.time() - start_time < duration_seconds:
+        # Poll for messages until we've caught up or hit max duration
+        while time.time() - start_time < max_duration_seconds:
             # Poll with 1 second timeout
             message_batch = consumer.poll(timeout_ms=1000)
 
-            for topic_partition, messages in message_batch.items():
-                for message in messages:
-                    if not message.value:
-                        continue
+            if message_batch:
+                last_message_time = time.time()
 
-                    # Match rating events: timestamp,user_id,GET /rate/movie_id=rating
-                    rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', message.value)
-
-                    if rating_match:
-                        timestamp_str, user_id_str, movie_id, rating_str = rating_match.groups()
-
-                        try:
-                            user_id = int(user_id_str)
-                            rating = float(rating_str)
-                            # Parse timestamp
-                            timestamp = datetime.fromisoformat(timestamp_str.replace('T', ' ').split('.')[0])
-
-                            user_ratings[user_id].append((movie_id, rating, timestamp))
-                            count += 1
-
-                        except (ValueError, IndexError):
+                for topic_partition, messages in message_batch.items():
+                    for message in messages:
+                        if not message.value:
                             continue
+
+                        # Match rating events: timestamp,user_id,GET /rate/movie_id=rating
+                        rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', message.value)
+
+                        if rating_match:
+                            timestamp_str, user_id_str, movie_id, rating_str = rating_match.groups()
+
+                            try:
+                                user_id = int(user_id_str)
+                                rating = float(rating_str)
+                                # Parse timestamp
+                                timestamp = datetime.fromisoformat(timestamp_str.replace('T', ' ').split('.')[0])
+
+                                user_ratings[user_id].append((movie_id, rating, timestamp))
+                                count += 1
+
+                                # Print progress every 1000 messages
+                                if count % 1000 == 0:
+                                    print(f"  → Processed {count} ratings so far...")
+
+                            except (ValueError, IndexError):
+                                continue
+            else:
+                # No messages in this poll - check if we should stop
+                if time.time() - last_message_time > idle_threshold:
+                    print(f"  → No new messages for {idle_threshold}s, finished reading stream")
+                    break
 
         consumer.close()
         print(f"  → Collected {count} ratings from {len(user_ratings)} users")
@@ -245,22 +258,27 @@ def print_metrics(metrics):
     print("="*60 + "\n")
 
 
-def run_evaluation_cycle():
-    """Run one complete evaluation cycle."""
+def main():
+    """Main execution function."""
 
-    print("\n" + "🔄 " + "="*58)
-    print(f"Starting evaluation cycle at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("="*60)
+    print("Movie Recommendation System - Online Evaluation")
+    print("="*60)
+    print(f"Started at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
 
-    # Step 1: Load recommendations
+    # Step 1: Load recommendations from container
     recommendations = load_recommendations_from_container()
 
     if not recommendations:
-        print("⚠ No recommendations found. Waiting for next cycle...")
+        print("⚠ No recommendations found in container logs.")
         return
 
-    # Step 2: Collect ratings from Kafka (60 seconds)
-    ratings = collect_ratings_from_kafka(duration_seconds=60)
+    # Step 2: Collect all ratings from Kafka (from beginning)
+    ratings = collect_ratings_from_kafka()
+
+    if not ratings:
+        print("⚠ No ratings found in Kafka stream.")
+        return
 
     # Step 3: Compute metrics
     metrics = compute_metrics(recommendations, ratings)
@@ -270,48 +288,7 @@ def run_evaluation_cycle():
     save_metrics(metrics)
     append_metrics_history(metrics)
 
-    print("✅ Evaluation cycle complete\n")
-
-
-def main():
-    """Main execution function."""
-
-    parser = argparse.ArgumentParser(description='Online Evaluation for Movie Recommendation System')
-    parser.add_argument('--continuous', action='store_true',
-                        help='Run continuously every hour')
-    parser.add_argument('--interval', type=int, default=3600,
-                        help='Interval in seconds between evaluations (default: 3600 = 1 hour)')
-
-    args = parser.parse_args()
-
-    print("="*60)
-    print("Movie Recommendation System - Online Evaluation")
-    print("="*60)
-
-    if args.continuous:
-        print(f"🔁 Running in CONTINUOUS mode (every {args.interval//60} minutes)")
-        print("Press Ctrl+C to stop\n")
-
-        try:
-            while True:
-                run_evaluation_cycle()
-
-                # Wait for next cycle
-                next_run = datetime.now() + timedelta(seconds=args.interval)
-                print(f"⏳ Next evaluation at {next_run.strftime('%Y-%m-%d %H:%M:%S')}")
-                print(f"   Sleeping for {args.interval} seconds...\n")
-
-                time.sleep(args.interval)
-
-        except KeyboardInterrupt:
-            print("\n\n Stopped by user. Exiting...")
-            return
-
-    else:
-        # Run once
-        print("▶ Running SINGLE evaluation\n")
-        run_evaluation_cycle()
-        print("To run continuously, use: python3 online_evaluation.py --continuous")
+    print("✅ Evaluation complete\n")
 
 
 if __name__ == "__main__":
