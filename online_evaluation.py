@@ -86,32 +86,39 @@ def collect_ratings_from_kafka(duration_seconds=60, kafka_server='fall2025-comp5
             'movielog2',
             bootstrap_servers=[kafka_server],
             auto_offset_reset='latest',
-            consumer_timeout_ms=duration_seconds * 1000,
             value_deserializer=lambda x: x.decode('utf-8') if x else None
         )
 
         count = 0
-        for message in consumer:
-            if not message.value:
-                continue
+        start_time = time.time()
 
-            # Match rating events: timestamp,user_id,GET /rate/movie_id=rating
-            rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', message.value)
+        # Poll for messages until duration expires
+        while time.time() - start_time < duration_seconds:
+            # Poll with 1 second timeout
+            message_batch = consumer.poll(timeout_ms=1000)
 
-            if rating_match:
-                timestamp_str, user_id_str, movie_id, rating_str = rating_match.groups()
+            for topic_partition, messages in message_batch.items():
+                for message in messages:
+                    if not message.value:
+                        continue
 
-                try:
-                    user_id = int(user_id_str)
-                    rating = float(rating_str)
-                    # Parse timestamp
-                    timestamp = datetime.fromisoformat(timestamp_str.replace('T', ' ').split('.')[0])
+                    # Match rating events: timestamp,user_id,GET /rate/movie_id=rating
+                    rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', message.value)
 
-                    user_ratings[user_id].append((movie_id, rating, timestamp))
-                    count += 1
+                    if rating_match:
+                        timestamp_str, user_id_str, movie_id, rating_str = rating_match.groups()
 
-                except (ValueError, IndexError):
-                    continue
+                        try:
+                            user_id = int(user_id_str)
+                            rating = float(rating_str)
+                            # Parse timestamp
+                            timestamp = datetime.fromisoformat(timestamp_str.replace('T', ' ').split('.')[0])
+
+                            user_ratings[user_id].append((movie_id, rating, timestamp))
+                            count += 1
+
+                        except (ValueError, IndexError):
+                            continue
 
         consumer.close()
         print(f"  → Collected {count} ratings from {len(user_ratings)} users")
