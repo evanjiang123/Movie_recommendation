@@ -64,7 +64,7 @@ def recommend(user_id):
                     'status': 'success'
                 }))
 
-                return ','.join(map(str, tmdb_ids))
+                return ','.join(top_movie_strings)
 
             elif 'message' in user_data:
                 # Log user not found
