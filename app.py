@@ -2,8 +2,22 @@ from flask import Flask
 import requests
 import pickle
 import pandas as pd
+import logging
+import json
+from datetime import datetime
+import time
 
 app = Flask(__name__)
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(message)s',
+    handlers=[
+        logging.FileHandler('recommendations.log'),
+        logging.StreamHandler()
+    ]
+)
 
 with open('svd_model.pkl', 'rb') as f:                      # load trained model
     model = pickle.load(f)
@@ -15,6 +29,8 @@ movies = movies[movies['message']!="movie not found"]
 
 @app.route("/recommend/<int:user_id>")
 def recommend(user_id):
+    start_time = time.time()
+
     try:
         user_response = requests.get(f'http://fall2025-comp585.cs.mcgill.ca:8080/user/{user_id}', timeout=5)        # fetch user information from the API
 
@@ -26,9 +42,9 @@ def recommend(user_id):
                 movie_strings = movies['movie_id'].dropna().unique()                                                  # get all available movies
 
                 predictions = []
-                for movie_string in movie_strings:                           
-                    if movie_string not in rated_strings:                                 
-                        pred = model.predict(user_id, movie_string)                                                  
+                for movie_string in movie_strings:
+                    if movie_string not in rated_strings:
+                        pred = model.predict(user_id, movie_string)
                         predictions.append((movie_string,pred.est))
 
                 predictions.sort(key=lambda x: x[1], reverse=True)                                                    # sort by predicted rating (highest to lowest)
@@ -36,14 +52,53 @@ def recommend(user_id):
                 top_movie_strings = [m for m, _ in predictions[:20]]                                                  # get top 20 movie strings recommendations
                 tmdb_ids = movies[movies['movie_id'].isin(top_movie_strings)]['tmdb_id'].drop_duplicates().tolist()   # map string movie IDs to numeric tmdb IDs
                 tmdb_ids = [int(x) for x in tmdb_ids]
+
+                # Log successful recommendation
+                latency_ms = (time.time() - start_time) * 1000
+                logging.info(json.dumps({
+                    'timestamp': datetime.utcnow().isoformat(),
+                    'user_id': user_id,
+                    'movie_ids': top_movie_strings,
+                    'tmdb_ids': tmdb_ids,
+                    'latency_ms': latency_ms,
+                    'status': 'success'
+                }))
+
                 return ','.join(map(str, tmdb_ids))
-            
+
             elif 'message' in user_data:
+                # Log user not found
+                latency_ms = (time.time() - start_time) * 1000
+                logging.warning(json.dumps({
+                    'timestamp': datetime.utcnow().isoformat(),
+                    'user_id': user_id,
+                    'status': 'user_not_found',
+                    'latency_ms': latency_ms,
+                    'message': user_data['message']
+                }))
                 return user_data['message']
 
+        # Log error
+        latency_ms = (time.time() - start_time) * 1000
+        logging.error(json.dumps({
+            'timestamp': datetime.utcnow().isoformat(),
+            'user_id': user_id,
+            'status': 'error',
+            'latency_ms': latency_ms,
+            'error': 'API call failed'
+        }))
         return "Error!"
-        
+
     except Exception as e:
+        # Log exception
+        latency_ms = (time.time() - start_time) * 1000
+        logging.error(json.dumps({
+            'timestamp': datetime.utcnow().isoformat(),
+            'user_id': user_id,
+            'status': 'exception',
+            'latency_ms': latency_ms,
+            'error': str(e)
+        }))
         return "Error!"
 
 
