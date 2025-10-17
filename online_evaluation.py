@@ -142,7 +142,7 @@ def collect_ratings_from_kafka(max_duration_seconds=300, kafka_server='fall2025-
         return {}
 
 
-def compute_metrics(recommendations, ratings, time_window_hours=24):
+def compute_metrics(recommendations, ratings, time_window_hours=168):
     """
     Compute online evaluation metrics.
     """

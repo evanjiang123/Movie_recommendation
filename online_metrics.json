@@ -1,0 +1,16 @@
+{
+  "timestamp": "2025-10-17T17:58:49.025162",
+  "metrics": {
+    "total_users_with_recommendations": 3154,
+    "total_users_with_ratings": 36664,
+    "movies_recommended": 63080,
+    "movies_rated": 43,
+    "positive_ratings": 35,
+    "total_rating_value": 175.0,
+    "users_who_rated_recommendations": 43,
+    "rating_rate": 0.0006816740646797717,
+    "positive_rating_rate": 0.813953488372093,
+    "average_rating": 4.069767441860465,
+    "user_engagement_rate": 0.013633481293595434
+  }
+}
