@@ -5,7 +5,8 @@ import subprocess
 from types import SimpleNamespace
 from pathlib import Path
 import sys, os
-sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+#sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import get_user_movie_interaction as get_interaction
 #from get_user_movie_interaction import get_user_info
 
