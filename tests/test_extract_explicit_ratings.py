@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 #path to csv file produced by extract_explicit_ratings
 # for convenience
 def ratings_csv_path():
-    return REPO_ROOT / "explicit_ratings_from_kafka.csv"
+    return REPO_ROOT / "data" / "explicit_ratings_from_kafka.csv"
 
 # does the extracted csv file exist? did the extraction happen?
 def test_ratings_csv_exists():
