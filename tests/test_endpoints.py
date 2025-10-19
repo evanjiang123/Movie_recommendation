@@ -1,6 +1,7 @@
 import sys
 import os
 import pickle
+import pandas as pd
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from app import app
@@ -32,6 +33,20 @@ def test_model_file_loads():
     with open('svd_model.pkl','rb') as f:
         model = pickle.load(f)
     assert model is not None
+
+def test_kafka_file_exists():
+    assert os.path.exists('explicit_ratings_from_kafka.csv')
+
+def test_movie_file_exists():
+    assert os.path.exists('movies.csv')
+
+def test_movie_file_empty():
+    df = pd.read_csv('movies.csv')
+    assert len(df) > 0
+
+def test_kafka_file_empty():
+    df = pd.read_csv('explicit_ratings_from_kafka.csv')
+    assert len(df) > 0
 
 def test_user_integer():
     client = app.test_client()
@@ -71,9 +86,47 @@ def test_valid_recommendation_format():
     response = client.get('/recommend/100')
     assert ',' in response.data.decode('utf-8')
 
+def test_valid_recommendation_count_maximum():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    data = response.data.decode('utf-8')
+    if 'Error' in data:
+        return
+    data = data.split(',')
+    assert len(data) <= 20
+
+def test_valid_recommendation_count_minimum():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    data = response.data.decode('utf-8')
+    if 'Error' in data:
+        return
+    data = data.split(',')
+    assert len(data) > 0
+
+def test_recommendation_duplicate():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    data = response.data.decode('utf-8')
+    if 'Error' in data:
+        return
+    data = data.split(',')
+    assert len(data) == len(set(data))
+
+def test_recommendation_movie_empty():
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    data = response.data.decode('utf-8')
+    if 'Error' in data:
+        return
+    data = data.split(',')
+    for d in data:
+        assert len(d.strip()) > 0
+
 def test_consistent_recommendation():
     client = app.test_client()
     response1 = client.get('/recommend/100')
     response2 = client.get('/recommend/100')
     assert response1.data == response2.data
+
 
