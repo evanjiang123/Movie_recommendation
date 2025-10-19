@@ -27,25 +27,25 @@ def test_recommend_returns():
     assert len(response.data) > 0
 
 def test_model_file_exists():
-    assert os.path.exists('svd_model.pkl')
+    assert os.path.exists('models/svd_model.pkl')
 
 def test_model_file_loads():
-    with open('svd_model.pkl','rb') as f:
+    with open('models/svd_model.pkl','rb') as f:
         model = pickle.load(f)
     assert model is not None
 
 def test_kafka_file_exists():
-    assert os.path.exists('explicit_ratings_from_kafka.csv')
+    assert os.path.exists('data/explicit_ratings_from_kafka.csv')
 
 def test_movie_file_exists():
-    assert os.path.exists('movies.csv')
+    assert os.path.exists('data/movies.csv')
 
 def test_movie_file_empty():
-    df = pd.read_csv('movies.csv')
+    df = pd.read_csv('data/movies.csv')
     assert len(df) > 0
 
 def test_kafka_file_empty():
-    df = pd.read_csv('explicit_ratings_from_kafka.csv')
+    df = pd.read_csv('data/explicit_ratings_from_kafka.csv')
     assert len(df) > 0
 
 def test_user_integer():

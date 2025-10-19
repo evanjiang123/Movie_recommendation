@@ -19,11 +19,11 @@ logging.basicConfig(
     ]
 )
 
-with open('svd_model.pkl', 'rb') as f:                      # load trained model
+with open('models/svd_model.pkl', 'rb') as f:                      # load trained model
     model = pickle.load(f)
 
-ratings = pd.read_csv('explicit_ratings_from_kafka.csv')    # load collected data
-movies = pd.read_csv("movies.csv")
+ratings = pd.read_csv('data/explicit_ratings_from_kafka.csv')    # load collected data
+movies = pd.read_csv("data/movies.csv")
 movies = movies[movies['message']!="movie not found"]
 
 

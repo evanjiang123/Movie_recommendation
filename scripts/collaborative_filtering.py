@@ -5,7 +5,7 @@ from surprise.model_selection import train_test_split
 import pickle
 from surprise.model_selection import GridSearchCV
 
-ratings = pd.read_csv('explicit_ratings_from_kafka.csv')
+ratings = pd.read_csv('../data/explicit_ratings_from_kafka.csv')
 movies = pd.read_csv("movies.csv")
 movies = movies[movies['message']!="movie not found"]
 ratings.head()
@@ -20,7 +20,7 @@ trainset, testset = train_test_split(data, test_size=0.2, random_state=42)
 svd = SVD()
 svd.fit(trainset)
 predictions_svd = svd.test(testset)
-with open('svd_model.pkl', 'wb') as f:
+with open('../models/svd_model.pkl', 'wb') as f:
     pickle.dump(svd, f)
 
 # Item-based CF
