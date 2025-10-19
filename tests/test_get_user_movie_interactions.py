@@ -4,20 +4,19 @@ import json
 import subprocess
 from types import SimpleNamespace
 from pathlib import Path
+
 import sys, os
-<<<<<<< HEAD
-#sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-=======
 
 root_dir = os.path.dirname(os.path.dirname(__file__))
 scripts_dir = os.path.join(root_dir, "scripts")
 sys.path.extend([root_dir, scripts_dir])
 
->>>>>>> 4f7d50b (changed file path used so tests can run)
 import get_user_movie_interaction as get_interaction
 #from get_user_movie_interaction import get_user_info
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+csv_path = REPO_ROOT / "data" / "explicit_ratings_from_kafka.csv"
+df = get_interaction.pd.read_csv(csv_path)
 
 # Helper to simulate subprocess.CompletedProcess returned by subprocess.run(...)
 def completed_process(stdout_str="{}"):
@@ -134,7 +133,7 @@ def test_build_users_and_movies_csvs(tmp_path, monkeypatch):
     monkeypatch.setattr(get_interaction, "get_movie_info", movie_stub)
 
     # simulate the script logic
-    df = get_interaction.pd.read_csv("explicit_ratings_from_kafka.csv")
+    df = get_interaction.pd.read_csv(csv_path)
     
     user_info_df = pd.DataFrame([get_interaction.get_user_info(uid) for uid in df["user_id"]])
     users_out = tmp_path/"users.csv"
