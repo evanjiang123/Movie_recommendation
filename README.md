@@ -14,5 +14,4 @@ curl http://fall2025-comp585-2.cs.mcgill.ca:8080/recommend/{USER-ID}
 
 
 ## To do for next milestone
-- organize the file structure better
 - make the recommender better
