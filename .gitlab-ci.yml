@@ -14,13 +14,14 @@ test-all:
 
 deployment:
   stage: deploy
+  image: docker:latest
   script:
     - docker stop recommender || true
     - docker rm recommender || true
     - docker build -t comp585-recommender:prod .
     - docker run -d -p 8080:8080 --name recommender --restart unless-stopped comp585-recommender:prod
     - sleep 5
-    - curl -f http://localhost:8080/health
+    - docker exec recommender curl -f http://localhost:8080/health || exit 1
   only:
     - main
     - testing
