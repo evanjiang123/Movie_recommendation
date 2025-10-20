@@ -1,5 +1,6 @@
 stages:
   - test
+  - deploy
 
 test-all:
   stage: test
@@ -10,3 +11,16 @@ test-all:
   script:
     - pytest tests/ -v --disable-warnings
     - pytest tests/ --cov=app --cov-report=term
+
+deployment:
+  stage: deploy
+  script:
+    - docker stop recommender || true
+    - docker rm recommender || true
+    - docker build -t comp585-recommender:prod .
+    - docker run -d -p 8080:8080 --name recommender --restart unless-stopped comp585-recommender:prod
+    - sleep 5
+    - curl -f http://localhost:8080/health
+  only:
+    - main
+    - testing
