@@ -15,5 +15,5 @@ curl http://fall2025-comp585-2.cs.mcgill.ca:8080/recommend/{USER-ID}
 
 ## To get started
 - Clone the repository
-- Install the pre-push hook to run tests automatically before pushing:
+- Set pre-push hook locally to run tests automatically before pushing:
     ./scripts/setup-hooks.sh
