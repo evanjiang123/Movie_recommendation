@@ -1,5 +1,6 @@
 stages:
   - test
+  - deploy
 
 test-all:
   stage: test
@@ -10,3 +11,16 @@ test-all:
   script:
     - pytest tests/ -v --disable-warnings
     - pytest tests/ --cov=app --cov-report=term
+
+deployment:
+  stage: deploy
+  image: docker:latest
+  script:
+    - docker stop movie-rec || true
+    - docker rm movie-rec || true
+    - docker build -t comp585-recommender:prod .
+    - docker run -d -p 8082:8080 --name movie-rec --restart unless-stopped comp585-recommender:prod
+    - sleep 5
+    - docker exec movie-rec curl -f http://localhost:8080/health || exit 1
+  only:
+    - main
