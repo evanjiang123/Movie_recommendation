@@ -12,6 +12,21 @@ test-all:
     - pytest tests/ -v --disable-warnings
     - pytest tests/ --cov=app --cov-report=term
 
+evaluate-online:
+  stage: test
+  image: python:3.11
+  before_script:
+    - pip install -r requirements.txt
+  script:
+    - python scripts/online_evaluation.py || true
+  artifacts:
+    when: always
+    paths:
+      - online_metrics.json
+      - online_metrics_history.jsonl
+    expire_in: 1 week
+
+
 deployment:
   stage: deploy
   image: docker:latest
