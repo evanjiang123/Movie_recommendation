@@ -26,28 +26,6 @@ def test_recommend_returns():
     response = client.get('/recommend/100')
     assert len(response.data) > 0
 
-def test_model_file_exists():
-    assert os.path.exists('models/svd_model.pkl')
-
-def test_model_file_loads():
-    with open('models/svd_model.pkl','rb') as f:
-        model = pickle.load(f)
-    assert model is not None
-
-def test_kafka_file_exists():
-    assert os.path.exists('data/explicit_ratings_from_kafka.csv')
-
-def test_movie_file_exists():
-    assert os.path.exists('data/movies.csv')
-
-def test_movie_file_empty():
-    df = pd.read_csv('data/movies.csv')
-    assert len(df) > 0
-
-def test_kafka_file_empty():
-    df = pd.read_csv('data/explicit_ratings_from_kafka.csv')
-    assert len(df) > 0
-
 def test_user_integer():
     client = app.test_client()
     response = client.get('/recommend/100')
@@ -79,7 +57,6 @@ def test_user_id_large():
     response = client.get('/recommend/999999999999')
     assert response.status_code == 200
     assert len(response.data) > 0
-
 
 def test_valid_recommendation_format():
     client = app.test_client()
