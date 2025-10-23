@@ -11,8 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-get update && apt-get install -y docker-ce-cli && \
     rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY monitoring/requirements-evaluator.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY scripts/online_evaluation.py /app/scripts/online_evaluation.py
 
