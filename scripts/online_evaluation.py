@@ -235,22 +235,22 @@ def append_metrics_history(metrics, history_file='online_metrics_history.jsonl')
 def print_metrics(metrics):
     """Pretty print metrics."""
 
-    print("\n" + "💩"*30)
+    print("\n" + "="*30)
     print("ONLINE EVALUATION METRICS")
-    print("💩"*60)
+    print("="*60)
 
-    print(f"\n💩 Coverage:")
+    print(f"\n Coverage:")
     print(f"  # of unique users who received recommendation: {metrics['total_users_with_recommendations']}")
     print(f"  # of unique users whos rated movies: {metrics['total_users_with_ratings']}")
     print(f"  Users who rated our recommendations: {metrics['users_who_rated_recommendations']}")
 
-    print(f"\n💩 Engagement (how much users interated with our recommendation):")
+    print(f"\n Engagement (how much users interated with our recommendation):")
     print(f"  Movies recommended: {metrics['movies_recommended']}")
     print(f"  Movies rated: {metrics['movies_rated']}")
     print(f"  Rating rate: {metrics['rating_rate']:.2%}")
     print(f"  Percentage of users who engaged with our recommendation: {metrics['user_engagement_rate']:.2%}")
 
-    print(f"\n💩 Quality:")
+    print(f"\n Quality:")
     print(f"  Positive ratings (>=4.0): {metrics['positive_ratings']}")
     print(f"  Positive rating rate: {metrics['positive_rating_rate']:.2%}")
     print(f"  Average rating: {metrics['average_rating']:.2f}")
