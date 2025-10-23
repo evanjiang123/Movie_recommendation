@@ -28,7 +28,7 @@ def test_model_file_can_predict():
     pred = model.predict(1,'test_movie')
     assert pred is not None
 
-    def test_model_file_predict_est():
+def test_model_file_predict_est():
     with open('models/svd_model.pkl','rb') as f:
         model = pickle.load(f)
     pred = model.predict(1,'test_movie')
