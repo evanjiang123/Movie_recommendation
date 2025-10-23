@@ -13,5 +13,7 @@ curl http://fall2025-comp585-2.cs.mcgill.ca:8080/health
 curl http://fall2025-comp585-2.cs.mcgill.ca:8080/recommend/{USER-ID}
 
 
-## To do for next milestone
-- make the recommender better
+## To get started
+- Clone the repository
+- Set pre-push hook locally to run tests automatically before pushing:
+    ./scripts/setup-hooks.sh
