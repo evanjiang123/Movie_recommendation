@@ -3,18 +3,26 @@ import requests
 import pickle
 import pandas as pd
 import logging
+from logging.handlers import TimedRotatingFileHandler
 import json
 from datetime import datetime
 import time
 
 app = Flask(__name__)
 
-# Configure logging
+# Configure logging with 7-day rotation
+handler = TimedRotatingFileHandler(
+    'recommendations.log',
+    when='midnight',       # Rotate at midnight
+    interval=1,            # Every 1 day
+    backupCount=7          # Keep 7 days of logs
+)
+handler.setFormatter(logging.Formatter('%(message)s'))
+
 logging.basicConfig(
     level=logging.INFO,
-    format='%(message)s',
     handlers=[
-        logging.FileHandler('recommendations.log'),
+        handler,
         logging.StreamHandler()
     ]
 )
