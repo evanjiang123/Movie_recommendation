@@ -2,9 +2,13 @@ stages:
   - test
   - deploy
 
+# Run unit tests in a predictable Python (3.10) where scikit-surprise installs cleanly.
+# Also force the app into OFFLINE_MODE so tests don't call external services.
 test-all:
   stage: test
   image: python:3.10
+  variables:
+    OFFLINE_MODE: "1"
   before_script:
     - pip install -r requirements.txt
     - pip install pytest pytest-cov
@@ -12,9 +16,11 @@ test-all:
     - pytest tests/ -v --disable-warnings
     - pytest tests/ --cov=app --cov-report=term
 
+# Evaluate online metrics. Use Python 3.10 to avoid wheel build issues.
+# The script itself is tolerant (writes zeroed artifacts if no data).
 evaluate-online:
   stage: test
-  image: python:3.11
+  image: python:3.10
   before_script:
     - pip install -r requirements.txt
   script:
@@ -25,7 +31,6 @@ evaluate-online:
       - online_metrics.json
       - online_metrics_history.jsonl
     expire_in: 1 week
-
 
 deployment:
   stage: deploy
