@@ -1,0 +1,7 @@
+INFO: Trainset loaded successfully.
+INFO: Testset loaded successfully.
+SVD -> RMSE: 0.6919, MAE: 0.5634
+Precision@20: 0.5942
+Recall@20: 0.6446
+Hit Rate@20: 0.6909
+Mean Reciprocal Rank: 0.6646
