@@ -86,6 +86,10 @@ docker-compose.override.yml
 .DS_Store
 Thumbs.db
 
+# Online results
+*.json
+*.jsonl
+
 # Temporary files
 *.tmp
 *.bak
