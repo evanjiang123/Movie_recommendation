@@ -68,6 +68,7 @@ def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100
 
 def extract_from_beginning(kafka_server, topic, output_file, max_rows=100000, team_number=2):
     full_topic = f"movielog{team_number}"
+    ratings_extracted = 0  
     try:
         # Create Kafka consumer starting from beginning
         consumer = KafkaConsumer(

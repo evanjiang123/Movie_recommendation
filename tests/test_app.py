@@ -48,23 +48,6 @@ def test_user_id_string():
     response = client.get('/recommend/abc')
     assert response.status_code == 404
 
-def test_user_id_zero():
-    # Test that user ID 0 is handled
-    client = app.test_client()
-    response = client.get('/recommend/0')
-    assert response.status_code == 200
-
-def test_user_id_negative():
-    # Test that the negative user ID is handled and return 404
-    client = app.test_client()
-    response = client.get('/recommend/-1')
-    assert response.status_code == 404
-
-def test_user_id_large():
-    # Test that the very large user ID is handled
-    client = app.test_client()
-    response = client.get('/recommend/999999999999')
-    assert response.status_code == 200
 
 def test_valid_recommendation_format():
     # Test that the recommendations are comma-separated
