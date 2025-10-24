@@ -1,80 +1,112 @@
-from flask import Flask
+from flask import Flask, request, jsonify
 import requests
 import pickle
 import pandas as pd
+import logging
+import json
+from datetime import datetime
 import time
+import os
 
-# --- Prometheus ---
+# ---- Prometheus ----
 from prometheus_client import (
     Counter,
     Histogram,
+    Gauge,
+    Info,
     generate_latest,
     CONTENT_TYPE_LATEST,
 )
 
 app = Flask(__name__)
 
-# -----------------------------
-# Load model & data (unchanged)
-# -----------------------------
-with open('svd_model.pkl', 'rb') as f:                      # load trained model
+# -----------------------------------------------------------------------------
+# Logging (kept from your version)
+# -----------------------------------------------------------------------------
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(message)s",
+    handlers=[
+        logging.FileHandler("recommendations.log"),
+        logging.StreamHandler()
+    ]
+)
+
+# -----------------------------------------------------------------------------
+# Load model & data (kept from your version)
+# -----------------------------------------------------------------------------
+with open("models/svd_model.pkl", "rb") as f:
     model = pickle.load(f)
 
-ratings = pd.read_csv('explicit_ratings_from_kafka.csv')    # load collected data
-movies = pd.read_csv("movies.csv")
-movies = movies[movies['message']!="movie not found"]
+ratings = pd.read_csv("data/explicit_ratings_from_kafka.csv")
+movies = pd.read_csv("data/movies.csv")
+movies = movies[movies["message"] != "movie not found"]
 
-# -----------------------------
-# Prometheus metrics (new)
-# -----------------------------
+# -----------------------------------------------------------------------------
+# Prometheus metrics
+# -----------------------------------------------------------------------------
 REQUEST_COUNT = Counter(
     "http_requests_total",
     "Total HTTP requests by method, endpoint, and status",
     ["method", "endpoint", "http_status"],
 )
-
 REQUEST_LATENCY = Histogram(
     "http_request_latency_seconds",
     "Request latency (seconds) by endpoint",
     ["endpoint"],
     buckets=(0.05, 0.1, 0.25, 0.5, 1, 2, 5),
 )
-
 RECS_SERVED = Counter(
     "recommendations_served_total",
-    "Number of recommendations served"
+    "Number of recommendations served",
+    ["model_version"],
 )
+RECS_SIZE = Histogram(
+    "recommendation_list_size",
+    "Length of the recommendation list",
+    buckets=(1, 3, 5, 10, 20, 50),
+)
+POS_RATE = Gauge(
+    "pos_rate",
+    "Positive rating rate (fraction 0..1)"
+)
+MODEL_INFO = Info("model_build_info", "Model metadata")
+MODEL_INFO.info({
+    "model_name": os.getenv("MODEL_NAME", "svd"),
+    "model_version": os.getenv("MODEL_VERSION", "v1"),
+})
 
-def _observe_ok(endpoint_start_time, endpoint_name):
-    REQUEST_LATENCY.labels(endpoint=endpoint_name).observe(time.time() - endpoint_start_time)
-    REQUEST_COUNT.labels(method="GET", endpoint=endpoint_name, http_status="200").inc()
+def _observe_latency(endpoint_name: str, start_time: float):
+    elapsed = time.time() - start_time
+    REQUEST_LATENCY.labels(endpoint=endpoint_name).observe(elapsed)
 
-def _observe_error(endpoint_start_time, endpoint_name, http_status="200"):
-    # Keep status flexible, but we won’t change the actual response status (stays 200 as before)
-    REQUEST_LATENCY.labels(endpoint=endpoint_name).observe(time.time() - endpoint_start_time)
-    REQUEST_COUNT.labels(method="GET", endpoint=endpoint_name, http_status=http_status).inc()
+def _inc_request(method: str, endpoint: str, status_code: int):
+    REQUEST_COUNT.labels(method=method, endpoint=endpoint, http_status=str(status_code)).inc()
 
-# -----------------------------
-# Endpoints (original behavior)
-# -----------------------------
-@app.route("/recommend/<int:user_id>")
-def recommend(user_id):
-    endpoint = "/recommend"
-    start_t = time.time()
+# -----------------------------------------------------------------------------
+# Endpoints
+# -----------------------------------------------------------------------------
+@app.route("/recommend/<int:user_id>", methods=["GET"])
+def recommend(user_id: int):
+    """
+    Returns comma-separated top movie_ids for the user.
+    Logs the request as before, and now also emits Prometheus metrics.
+    """
+    endpoint_name = "/recommend"
+    start_time = time.time()
 
     try:
-        # fetch user information from the API (unchanged)
         user_response = requests.get(
-            f'http://fall2025-comp585.cs.mcgill.ca:8080/user/{user_id}',
+            f"http://fall2025-comp585.cs.mcgill.ca:8080/user/{user_id}",
             timeout=5
         )
 
         if user_response.status_code == 200:
             user_data = user_response.json()
 
-            if 'user_id' in user_data:
-                rated_strings = ratings[ratings['user_id'] == user_id]['movie_id'].tolist()   # already rated
-                movie_strings = movies['movie_id'].dropna().unique()                           # all available
+            if "user_id" in user_data:
+                rated_strings = ratings[ratings["user_id"] == user_id]["movie_id"].tolist()
+                movie_strings = movies["movie_id"].dropna().unique()
 
                 predictions = []
                 for movie_string in movie_strings:
@@ -82,49 +114,103 @@ def recommend(user_id):
                         pred = model.predict(user_id, movie_string)
                         predictions.append((movie_string, pred.est))
 
-                predictions.sort(key=lambda x: x[1], reverse=True)                             # top predicted
+                predictions.sort(key=lambda x: x[1], reverse=True)
 
                 top_movie_strings = [m for m, _ in predictions[:20]]
-                tmdb_ids = movies[movies['movie_id'].isin(top_movie_strings)]['tmdb_id'].drop_duplicates().tolist()
+                tmdb_ids = movies[movies["movie_id"].isin(top_movie_strings)]["tmdb_id"].drop_duplicates().tolist()
                 tmdb_ids = [int(x) for x in tmdb_ids]
 
-                # monitoring: count served recs (new) + latency + request count
-                RECS_SERVED.inc()
-                _observe_ok(start_t, endpoint)
+                # business logging (unchanged)
+                latency_ms = (time.time() - start_time) * 1000
+                logging.info(json.dumps({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "user_id": user_id,
+                    "movie_ids": top_movie_strings,
+                    "tmdb_ids": tmdb_ids,
+                    "latency_ms": latency_ms,
+                    "status": "success"
+                }))
 
-                # IMPORTANT: keep the original return (string body, implicit 200)
-                return ','.join(map(str, tmdb_ids))
+                # prometheus metrics
+                RECS_SERVED.labels(model_version=os.getenv("MODEL_VERSION", "v1")).inc()
+                RECS_SIZE.observe(len(top_movie_strings))
+                _observe_latency(endpoint_name, start_time)
+                _inc_request("GET", endpoint_name, 200)
 
-            elif 'message' in user_data:
-                _observe_ok(start_t, endpoint)  # still 200 as in original
-                return user_data['message']
+                return ",".join(top_movie_strings), 200
 
-        # API non-200 → original code returns "Error!" (implicit 200)
-        _observe_error(start_t, endpoint, http_status=str(user_response.status_code))
-        return "Error!"
+            elif "message" in user_data:
+                latency_ms = (time.time() - start_time) * 1000
+                logging.warning(json.dumps({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "user_id": user_id,
+                    "status": "user_not_found",
+                    "latency_ms": latency_ms,
+                    "message": user_data["message"]
+                }))
+                _observe_latency(endpoint_name, start_time)
+                _inc_request("GET", endpoint_name, 404)
+                return user_data["message"], 404
 
-    except Exception:
-        # Any exception → original code returns "Error!" (implicit 200)
-        _observe_error(start_t, endpoint, http_status="500")
-        return "Error!"
+        # API call failed
+        latency_ms = (time.time() - start_time) * 1000
+        logging.error(json.dumps({
+            "timestamp": datetime.utcnow().isoformat(),
+            "user_id": user_id,
+            "status": "error",
+            "latency_ms": latency_ms,
+            "error": "API call failed"
+        }))
+        _observe_latency(endpoint_name, start_time)
+        _inc_request("GET", endpoint_name, 502)
+        return "Error!", 502
 
+    except Exception as e:
+        latency_ms = (time.time() - start_time) * 1000
+        logging.error(json.dumps({
+            "timestamp": datetime.utcnow().isoformat(),
+            "user_id": user_id,
+            "status": "exception",
+            "latency_ms": latency_ms,
+            "error": str(e)
+        }))
+        _observe_latency(endpoint_name, start_time)
+        _inc_request("GET", endpoint_name, 500)
+        return "Error!", 500
 
-@app.route("/health")
-def health_check():                  # verify if the service is running
-    return "Service is running!"     # unchanged
+@app.route("/telemetry/online_quality", methods=["POST"])
+def update_online_quality():
+    """
+    Optional: your pipeline (or a cron job) can POST {"value": <float>}
+    to push an online quality metric (e.g., positive_rating_rate).
+    """
+    endpoint_name = "/telemetry/online_quality"
+    start_time = time.time()
+    try:
+        data = request.get_json(force=True) or {}
+        value = float(data.get("value", 0.0))
+        ONLINE_QUALITY.set(value)
+        _observe_latency(endpoint_name, start_time)
+        _inc_request("POST", endpoint_name, 200)
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        _observe_latency(endpoint_name, start_time)
+        _inc_request("POST", endpoint_name, 400)
+        return jsonify({"ok": False, "error": str(e)}), 400
 
-
-@app.route("/")
-def home():                          # basic service information
-    return "Movie Recommendation Service - Use /recommend/user_id"  # unchanged
-
-
-# --- Prometheus scrape endpoint (new) ---
-@app.route("/metrics")
+@app.route("/metrics", methods=["GET"])
 def metrics():
+    """Prometheus scrape endpoint."""
     return generate_latest(), 200, {"Content-Type": CONTENT_TYPE_LATEST}
 
+@app.route("/health", methods=["GET"])
+def health_check():
+    """Simple healthcheck for Blackbox exporter."""
+    return jsonify({"status": "ok"}), 200
 
-if __name__ == '__main__':
-    # unchanged
-    app.run(host='0.0.0.0', port=8080, debug=False)
+@app.route("/", methods=["GET"])
+def home():
+    return "Movie Recommendation Service - Use /recommend/<user_id>", 200
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8080, debug=False)

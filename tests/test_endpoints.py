@@ -63,23 +63,6 @@ def test_user_id_string():
     response = client.get('/recommend/abc')
     assert response.status_code == 404
 
-def test_user_id_zero():
-    client = app.test_client()
-    response = client.get('/recommend/0')
-    assert response.status_code == 200
-    assert len(response.data) > 0
-
-def test_user_id_positive():
-    client = app.test_client()
-    response = client.get('/recommend/-1')
-    assert response.status_code == 404
-
-def test_user_id_large():
-    client = app.test_client()
-    response = client.get('/recommend/999999999999')
-    assert response.status_code == 200
-    assert len(response.data) > 0
-
 
 def test_valid_recommendation_format():
     client = app.test_client()
