@@ -33,6 +33,12 @@ We containerize the inference service with Docker.
 # Build the Docker image
 docker build -t comp585-recommender:m2 .
 ```
+
+- Set pre-push hook locally to run tests automatically before pushing:
+```bash
+    ./scripts/setup-hooks.sh
+```
+
 ## Start recommender service inside Docker container with:
 ```bash 
 docker run -p 8080:8080 comp585-recommender:m2
@@ -48,11 +54,6 @@ curl http://fall2025-comp585-2.cs.mcgill.ca:8080/recommend/{USER-ID}
 Or
 ## Health check
 curl http://fall2025-comp585-2.cs.mcgill.ca:8080/health
-
-- Set pre-push hook locally to run tests automatically before pushing:
-```bash
-    ./scripts/setup-hooks.sh
-```
 
 # Run all tests inside the container
 ```bash
