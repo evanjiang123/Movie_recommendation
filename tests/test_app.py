@@ -48,7 +48,6 @@ def test_user_id_string():
     response = client.get('/recommend/abc')
     assert response.status_code == 404
 
-
 def test_valid_recommendation_format():
     # Test that the recommendations are comma-separated
     client = app.test_client()
