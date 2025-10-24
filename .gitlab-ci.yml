@@ -4,6 +4,8 @@ stages:
 
 test-all:
   stage: test
+  tags:
+    - Auto-test and deployment
   image: python:3.10
   before_script:
     - pip install -r requirements.txt
@@ -14,6 +16,8 @@ test-all:
 
 deployment:
   stage: deploy
+  tags:
+    - Auto-test and deployment
   image: docker:latest
   script:
     - docker stop movie-rec || true
