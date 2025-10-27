@@ -3,6 +3,27 @@ import sys
 import re
 from kafka import KafkaConsumer
 
+from datetime import datetime
+import pandas as pd
+
+def edgecase_timestamp(ts: str) -> str:
+
+    if not isinstance(ts, str):
+        return ts
+    s = ts.strip()
+
+    # Match date (YYYY-MM-DD), separator (T or space), hour (1-2 digits), minute (2 digits)
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})$", s)
+    if m:
+        date_part, hour, minute = m.groups()
+        return f"{date_part}T{int(hour):02d}:{minute}:00"
+
+    # If it already contains seconds (e.g. ...:MM:SS) or doesn't match the short pattern,
+    # return the trimmed original.
+    return s
+
+
+
 def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100000, team_number=2):
     full_topic = f"movielog{team_number}"
     # set to 0
@@ -22,7 +43,7 @@ def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100
 
             writer.writerow(['user_id', 'movie_id', 'rating', 'timestamp'])
             print("CSV header written: user_id, movie_id, rating, timestamp")
-            
+
             for message in consumer:
                 if message.value is None:
                     continue
@@ -31,13 +52,27 @@ def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100
                 rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', line)
 
                 if rating_match:
-                    timestamp = rating_match.group(1)
+                    #timestamp = rating_match.group(1)
+                    #raw timestamp, before normalizing
+                    #raw_ts = rating_match.group(1)
+                    raw_ts = edgecase_timestamp(rating_match.group(1))
+
+
                     user_id = rating_match.group(2)
                     movie_id = rating_match.group(3)
                     rating = rating_match.group(4)
 
+                    # Use the (fixed) raw timestamp directly — skip if empty/falsy
+                    timestamp = raw_ts if raw_ts else None
+                    if timestamp is None:
+                        print(f"Skipped invalid/empty timestamp: {raw_ts!r}")
+                        continue
+                    else:
+                        if ratings_extracted < 5:  # show first few only
+                            print(f"Timestamp (edge-case fixed if needed): {raw_ts}")
+
                     try:
-                        
+
                         float(rating)
                         writer.writerow([user_id, movie_id, rating, timestamp])
                         ratings_extracted += 1
@@ -68,17 +103,18 @@ def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100
 
 def extract_from_beginning(kafka_server, topic, output_file, max_rows=100000, team_number=2):
     full_topic = f"movielog{team_number}"
-    ratings_extracted = 0  
+    ratings_extracted = 0
+
     try:
         # Create Kafka consumer starting from beginning
         consumer = KafkaConsumer(
             full_topic,
             bootstrap_servers=[kafka_server],
-            auto_offset_reset='earliest',  
+            auto_offset_reset='earliest',
             enable_auto_commit=True,
             group_id='explicit_rating_extractor_historical',
             value_deserializer=lambda x: x.decode('utf-8') if x else None,
-            consumer_timeout_ms=10000 
+            consumer_timeout_ms=10000
         )
 
         print("✓ Connected to Kafka stream successfully!")
@@ -97,10 +133,22 @@ def extract_from_beginning(kafka_server, topic, output_file, max_rows=100000, te
                 rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', line)
 
                 if rating_match:
-                    timestamp = rating_match.group(1)
+                    #timestamp = rating_match.group(1)
+                    #raw_ts = rating_match.group(1)
+                    raw_ts = edgecase_timestamp(rating_match.group(1))
+
                     user_id = rating_match.group(2)
                     movie_id = rating_match.group(3)
                     rating = rating_match.group(4)
+
+                    # Use the (fixed) raw timestamp directly — skip if empty/falsy
+                    timestamp = raw_ts if raw_ts else None
+                    if timestamp is None:
+                        print(f"Skipped invalid/empty timestamp: {raw_ts!r}")
+                        continue
+                    else:
+                        if ratings_extracted < 5:  # show first few only
+                            print(f"Timestamp (edge-case fixed if needed): {raw_ts}")
 
                     try:
                         float(rating)
@@ -145,7 +193,8 @@ def main():
 
     if choice == "1":
         print("\n🔄 Starting real-time extraction...")
-        success = extract_explicit_ratings_from_stream(kafka_server, None, output_file, max_rows)
+        #success = extract_explicit_ratings_from_stream(kafka_server, None, output_file, max_rows)
+        success = extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows)
     elif choice == "2":
         print("\n📚 Starting historical extraction...")
         success = extract_from_beginning(kafka_server, None, output_file, max_rows)
@@ -162,3 +211,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
