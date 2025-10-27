@@ -37,32 +37,115 @@ def load_train_test_set(trainset_path, testset_path):
 
 # ---------- Evaluation Metrics ----------
 
-def evaluate_predicted_ratings(predictions, name="SVD"):
+# def evaluate_predicted_ratings(predictions, name="SVD"):
 
-	rmse = accuracy.rmse(predictions, verbose=False)
-	mae = accuracy.mae(predictions, verbose=False)
-	print(f"{name} -> RMSE: {rmse:.4f}, MAE: {mae:.4f}")
-	return rmse, mae
+# 	rmse = accuracy.rmse(predictions, verbose=False)
+# 	mae = accuracy.mae(predictions, verbose=False)
+# 	print(f"{name} -> RMSE: {rmse:.4f}, MAE: {mae:.4f}")
+# 	return rmse, mae
 
-def precision_recall_at_k(predictions, k=10, threshold=4.0):
-    """Compute per-user Precision@K and Recall@K."""
+from surprise import accuracy
+
+def evaluate_predicted_ratings(predictions, trainset, name="SVD"):
+    """
+    Evaluate predictions from Surprise and report RMSE/MAE,
+    along with the proportion of new users in the test set.
+    
+    Parameters
+    ----------
+    predictions : list of Prediction objects
+        The predictions returned by algo.test(testset)
+    trainset : surprise.Trainset
+        The training set used for fitting the model
+    name : str
+        A label for the model
+    """
+    # Identify which users were in the training data
+    train_users = set(trainset._raw2inner_id_users.keys())
+    
+    # Determine how many predictions are for unseen users
+    total_preds = len(predictions)
+    new_user_preds = [p for p in predictions if p.uid not in train_users]
+    known_user_preds = [p for p in predictions if p.uid in train_users]
+    pct_new = len(new_user_preds) / total_preds * 100
+    
+    # Compute metrics overall
+    rmse_all = accuracy.rmse(predictions, verbose=False)
+    mae_all = accuracy.mae(predictions, verbose=False)
+    
+    # Optionally compute for known/new users separately
+    rmse_known = accuracy.rmse(known_user_preds, verbose=False) if known_user_preds else None
+    rmse_new = accuracy.rmse(new_user_preds, verbose=False) if new_user_preds else None
+    
+    print(f"=== {name} Evaluation ===")
+    print(f"Total predictions: {total_preds}")
+    print(f"New user predictions: {len(new_user_preds)} ({pct_new:.2f}%)")
+    print(f"Known user predictions: {len(known_user_preds)} ({100 - pct_new:.2f}%)")
+    print(f"RMSE (all): {rmse_all:.4f}, MAE (all): {mae_all:.4f}")
+    if rmse_known is not None:
+        print(f"RMSE (known users): {rmse_known:.4f}")
+    if rmse_new is not None:
+        print(f"RMSE (new users): {rmse_new:.4f}")
+    print()
+    
+    return {
+        "rmse_all": rmse_all,
+        "mae_all": mae_all,
+        "rmse_known": rmse_known,
+        "rmse_new": rmse_new,
+        "pct_new_users": pct_new
+    }
+
+def precision_recall_at_k(predictions, k=10, threshold=3.5, trainset=None):
+    """
+    Compute precision@k and recall@k. If trainset is provided,
+    separates results for known vs new users.
+    """
+    # Group predictions by user
     user_est_true = defaultdict(list)
     for uid, _, true_r, est, _ in predictions:
         user_est_true[uid].append((est, true_r))
 
     precisions, recalls = {}, {}
     for uid, user_ratings in user_est_true.items():
+        # Sort predictions by estimated rating (descending)
         user_ratings.sort(key=lambda x: x[0], reverse=True)
-        n_rel = sum(true_r >= threshold for (_, true_r) in user_ratings)
-        n_rec_k = sum(est >= threshold for (est, _) in user_ratings[:k])
-        n_rel_and_rec_k = sum(
-            (true_r >= threshold and est >= threshold)
-            for (est, true_r) in user_ratings[:k]
-        )
+        
+        # Mark which items are relevant (true rating ≥ threshold)
+        rel_and_rec = [(true_r >= threshold) for (_, true_r) in user_ratings]
+        
+        n_rel = sum(rel_and_rec)       # number of relevant items
+        n_rec_k = sum(rel_and_rec[:k]) # number of relevant items in top-k
+        
+        precisions[uid] = n_rec_k / k
+        recalls[uid] = n_rec_k / n_rel if n_rel != 0 else 0
 
-        precisions[uid] = n_rel_and_rec_k / n_rec_k if n_rec_k else 0
-        recalls[uid] = n_rel_and_rec_k / n_rel if n_rel else 0
+    # If trainset is provided, report new vs known separately
+    if trainset is not None:
+        train_users = set(trainset._raw2inner_id_users.keys())
+        known_uids = [u for u in precisions if u in train_users]
+        new_uids = [u for u in precisions if u not in train_users]
 
+        # Compute means
+        mean_prec_known = sum(precisions[u] for u in known_uids) / len(known_uids) if known_uids else None
+        mean_rec_known = sum(recalls[u] for u in known_uids) / len(known_uids) if known_uids else None
+        
+        mean_prec_new = sum(precisions[u] for u in new_uids) / len(new_uids) if new_uids else None
+        mean_rec_new = sum(recalls[u] for u in new_uids) / len(new_uids) if new_uids else None
+
+        # Print results
+        # if mean_prec_known is not None:
+        #     print(f"Precision@{k} (known users): {mean_prec_known:.4f}")
+        #     print(f"Recall@{k} (known users): {mean_rec_known:.4f}")
+        # if mean_prec_new is not None:
+        #     print(f"Precision@{k} (new users): {mean_prec_new:.4f}")
+        #     print(f"Recall@{k} (new users): {mean_rec_new:.4f}")
+
+    # Compute overall averages
+    mean_prec = sum(precisions.values()) / len(precisions)
+    mean_rec = sum(recalls.values()) / len(recalls)
+    #print(f"Overall Precision@{k}: {mean_prec:.4f}, Recall@{k}: {mean_rec:.4f}")
+    
     return precisions, recalls
 
 def mean_reciprocal_rank(predictions, threshold=4.0):
@@ -81,7 +164,7 @@ def mean_reciprocal_rank(predictions, threshold=4.0):
         count += 1
     return rr_total / count if count else 0
 
-def hit_rate_at_k(predictions, k=10, threshold=4.0):
+def hit_rate_at_k(predictions, k=10, threshold=4.0, show_ratings=False):
     """
     Compute Hit Rate (HR@K).
     A "hit" occurs if at least one relevant item (true rating >= threshold)
@@ -95,6 +178,14 @@ def hit_rate_at_k(predictions, k=10, threshold=4.0):
     for uid, user_ratings in user_est_true.items():
         user_ratings.sort(key=lambda x: x[0], reverse=True)
         top_k = user_ratings[:k]
+
+        # Print ratings for this user
+        if show_ratings:
+            print(f"\nUser {uid}:")
+            for rank, (est, true_r) in enumerate(user_ratings, start=1):
+                print(f"  Rank {rank:2d}: predicted = {est:.3f}, true = {true_r:.3f}")
+
+
         if any(true_r >= threshold for (_, true_r) in top_k):
             hits += 1
 
@@ -115,12 +206,12 @@ if __name__ == "__main__":
 	predictions = model.test(testset)
 
 	# Predictive metrics
-	evaluate_predicted_ratings(predictions, "SVD")
+	evaluate_predicted_ratings(predictions, trainset, "SVD")
 
 	# Ranking metrics
 	K = 20
 	threshold = 3.5
-	precisions, recalls = precision_recall_at_k(predictions, k=K, threshold=threshold)
+	precisions, recalls = precision_recall_at_k(predictions, k=K, threshold=threshold, trainset=trainset)
 	mean_precision = sum(precisions.values()) / len(precisions)
 	mean_recall = sum(recalls.values()) / len(recalls)
 	mrr = mean_reciprocal_rank(predictions, threshold=threshold)
@@ -130,7 +221,3 @@ if __name__ == "__main__":
 	print(f"Recall@{K}: {mean_recall:.4f}")
 	print(f"Hit Rate@{K}: {hr:.4f}")
 	print(f"Mean Reciprocal Rank: {mrr:.4f}")
-
-
-
-
