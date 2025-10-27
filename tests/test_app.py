@@ -23,6 +23,30 @@ def test_recommend_endpoint():
     response = client.get('/recommend/100')
     assert response.status_code == 200
 
+def test_recommend_returns():
+    # Test that the recommendation endpoint returns data
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    assert len(response.data) > 0
+
+def test_user_integer():
+    # Test that integer user IDs are handled
+    client = app.test_client()
+    response = client.get('/recommend/100')
+    assert response.status_code == 200
+
+def test_user_id_float():
+    # Test that a float user ID is handled and return 404
+    client = app.test_client()
+    response = client.get('/recommend/100.5')
+    assert response.status_code == 404
+
+def test_user_id_string():
+    # Test that a string user ID is handled and return 404
+    client = app.test_client()
+    response = client.get('/recommend/abc')
+    assert response.status_code == 404
+
 def test_valid_recommendation_format():
     # Test that the recommendations are comma-separated
     client = app.test_client()
