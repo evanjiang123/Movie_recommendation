@@ -16,15 +16,16 @@ test-all:
 
 deployment:
   stage: deploy
+  when: manual
   tags:
     - Auto-test and deployment
   image: docker:latest
   script:
-    - docker stop movie-rec || true
-    - docker rm movie-rec || true
+    - docker stop recommender || true
+    - docker rm recommender || true
     - docker build -t comp585-recommender:prod .
-    - docker run -d -p 8082:8080 --name movie-rec --restart unless-stopped comp585-recommender:prod
+    - docker run -d -p 8082:8080 --name recommender --restart unless-stopped comp585-recommender:prod
     - sleep 5
-    - docker exec movie-rec curl -f http://localhost:8080/health || exit 1
+    - docker exec recommender curl -f http://localhost:8080/health || exit 1
   only:
     - main
