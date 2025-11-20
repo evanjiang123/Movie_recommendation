@@ -64,7 +64,7 @@ services:
     container_name: online_evaluator
     environment:
       KAFKA_BROKER: ${KAFKA_BROKER:-fall2025-comp585.cs.mcgill.ca:9092}
-      RECO_CONTAINER: ${RECO_CONTAINER:-movie-rec}
+      RECO_CONTAINER: ${RECO_CONTAINER:-recommender}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - metrics_data:/metrics-data

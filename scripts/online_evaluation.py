@@ -7,12 +7,13 @@ import subprocess
 import json
 import re
 import time
+import os
 from datetime import datetime, timedelta
 from collections import defaultdict
 from kafka import KafkaConsumer
 
 
-def load_recommendations_from_container(container_name='movie-rec'):
+def load_recommendations_from_container(container_name='recommender'):
     """Load recommendation logs from Docker container."""
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] Loading recommendations from container...")
     try:
@@ -56,8 +57,9 @@ def collect_ratings_from_kafka(max_duration_seconds=300, kafka_server='fall2025-
         consumer = KafkaConsumer(
             'movielog2',
             bootstrap_servers=[kafka_server],
-            auto_offset_reset='earliest',
-            enable_auto_commit=False,
+            auto_offset_reset='latest',
+            enable_auto_commit=True,
+            group_id='online_evaluator_team2',
             value_deserializer=lambda x: x.decode('utf-8') if x else None
         )
         count = 0
@@ -117,6 +119,16 @@ def compute_metrics(recommendations, ratings, time_window_hours=168):
 
     time_window = timedelta(hours=time_window_hours)
 
+    # Debug: Find users with both recommendations and ratings
+    users_with_both = set(recommendations.keys()) & set(ratings.keys())
+    print(f" → Users with both recommendations AND ratings: {len(users_with_both)}")
+
+    # Debug: Sample a user to see what's happening
+    debug_count = 0
+    timestamp_mismatches = 0
+    movie_id_mismatches = 0
+    successful_matches = 0
+
     for user_id, rec_data in recommendations.items():
         rec_timestamp = rec_data['timestamp']
         rec_movies = rec_data['movie_ids']
@@ -125,11 +137,31 @@ def compute_metrics(recommendations, ratings, time_window_hours=168):
         if user_id not in ratings:
             continue
 
+        # Debug first few users with both
+        if debug_count < 3:
+            print(f"\n   DEBUG User {user_id}:")
+            print(f"     Rec timestamp: {rec_timestamp}")
+            print(f"     Rec movies (first 3): {list(rec_movies)[:3]}")
+            user_rating_data = ratings[user_id][:3]
+            print(f"     User ratings (first 3): {[(m, t) for m, r, t in user_rating_data]}")
+            debug_count += 1
+
         rated_recommendations = []
         for movie_id, rating, rating_timestamp in ratings[user_id]:
-            if (rating_timestamp > rec_timestamp
-                    and rating_timestamp - rec_timestamp <= time_window
-                    and movie_id in rec_movies):
+            # Check each condition separately for debugging
+            time_check = rating_timestamp > rec_timestamp
+            window_check = rating_timestamp - rec_timestamp <= time_window if time_check else False
+            movie_check = movie_id in rec_movies
+
+            if not time_check:
+                timestamp_mismatches += 1
+            elif not window_check:
+                pass  # Outside window
+            elif not movie_check:
+                movie_id_mismatches += 1
+            else:
+                # All checks passed!
+                successful_matches += 1
                 rated_recommendations.append((movie_id, rating))
                 metrics['movies_rated'] += 1
                 metrics['total_rating_value'] += rating
@@ -138,6 +170,11 @@ def compute_metrics(recommendations, ratings, time_window_hours=168):
 
         if rated_recommendations:
             metrics['users_who_rated_recommendations'] += 1
+
+    print(f"\n → DEBUG Summary:")
+    print(f"   - Timestamp mismatches (rating before rec): {timestamp_mismatches}")
+    print(f"   - Movie ID mismatches (rated movie not in recs): {movie_id_mismatches}")
+    print(f"   - Successful matches: {successful_matches}\n")
 
     metrics['rating_rate'] = (
         metrics['movies_rated'] / metrics['movies_recommended']
@@ -204,21 +241,27 @@ def main():
     print("=" * 60)
     print(f"Started at {datetime.now():%Y-%m-%d %H:%M:%S}\n")
 
-    recommendations = load_recommendations_from_container()
+    container_name = os.environ.get('RECO_CONTAINER', 'recommender')
+    kafka_server = os.environ.get('KAFKA_BROKER', 'fall2025-comp585.cs.mcgill.ca:9092')
+
+    print(f"Using container: {container_name}")
+    print(f"Using Kafka server: {kafka_server}\n")
+
+    recommendations = load_recommendations_from_container(container_name=container_name)
     if not recommendations:
-        print("⚠ No recommendations found in container logs.")
+        print(" No recommendations found in container logs.")
         return
 
-    ratings = collect_ratings_from_kafka()
+    ratings = collect_ratings_from_kafka(kafka_server=kafka_server)
     if not ratings:
-        print("⚠ No ratings found in Kafka stream.")
+        print(" No ratings found in Kafka stream.")
         return
 
     metrics = compute_metrics(recommendations, ratings)
     print_metrics(metrics)
     save_metrics(metrics)
     append_metrics_history(metrics)
-    print("✅ Evaluation complete\n")
+    print(" Evaluation complete\n")
 
 
 if __name__ == "__main__":
