@@ -1,7 +1,9 @@
-import os
-from surprise import Dataset, Reader, SVD, KNNBasic, accuracy
-import pickle
 import argparse
+import os
+import pickle
+from pathlib import Path
+
+from surprise import SVD, KNNBasic
 
 def load_train_test_set(testset_path, trainset_path):
 
@@ -53,11 +55,17 @@ if __name__ == '__main__':
 						help="Specify the model to train: 'svd' or 'knn'.")
 	parser.add_argument('--output_model_path', type=str, required=True,
 						help="Path to save the trained model (e.g., 'models/svd_model.pkl').")
+	parser.add_argument('--trainset-path', type=str,
+						default=str(Path(__file__).resolve().parent.parent / "data" / "surprise_trainset.pkl"),
+						help="Path to the Surprise trainset pickle.")
+	parser.add_argument('--testset-path', type=str,
+						default=str(Path(__file__).resolve().parent.parent / "data" / "surprise_testset.pkl"),
+						help="Path to the Surprise testset pickle.")
 
 	args = parser.parse_args()
 
-	trainset_path = "../data/surprise_trainset.pkl"
-	testset_path = "../data/surprise_testset.pkl"
+	trainset_path = args.trainset_path
+	testset_path = args.testset_path
 
 	# Load the trainset and testset
 	trainset, testset = load_train_test_set(trainset_path, testset_path)
@@ -74,7 +82,6 @@ if __name__ == '__main__':
 	else:
 		print(f"ERROR: Unknown model type '{args.model}'. This should not happen due to argparse choices.")
 		exit(1)
-
 
 
 

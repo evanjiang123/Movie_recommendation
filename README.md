@@ -59,3 +59,24 @@ curl http://fall2025-comp585-2.cs.mcgill.ca:8080/health
 ```bash
 docker run --rm comp585-recommender:m2 pytest -q tests/
 ```
+
+## Automated retraining & deployment
+
+Use the orchestration script to pull new Kafka ratings, retrain SVD, run offline evaluation, and (optionally) deploy a canary release automatically:
+
+```bash
+# Dry-run (prints the steps without executing)
+python scripts/automate_release.py
+
+# Execute the full pipeline with health-checked canary deployment
+python scripts/automate_release.py --execute --append-data
+```
+
+Key options:
+
+- `--skip-ingest` – leave existing `data/explicit_ratings_from_kafka.csv` untouched.
+- `--skip-deploy` – stop after evaluation (useful for CI checks).
+- `--rmse-max`, `--precision-min`, etc. – gate releases on offline metrics.
+- `--release-log reports/release_history.jsonl` – JSONL log of successful and aborted releases.
+
+The script builds a timestamped Docker image, runs a canary container on port `18080`, polls `/health`, and only replaces the stable container if health checks succeed. Schedule the same command (with `--execute`) via cron or CI to satisfy the “every 3 days” automated update requirement.

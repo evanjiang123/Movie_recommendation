@@ -1,7 +1,12 @@
+import argparse
+import pickle
+from pathlib import Path
+
 import pandas as pd
 from surprise import Reader, Dataset
 from surprise.model_selection import train_test_split
-import pickle
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def prepare_surprise_data(csv_path, test_size, random_state,
                            trainset_output_path=None, testset_output_path=None):
@@ -46,23 +51,31 @@ def prepare_surprise_data(csv_path, test_size, random_state,
     return trainset, testset, ratings
 
 
+def main():
+    parser = argparse.ArgumentParser(description="Split ratings CSV into Surprise train/test sets.")
+    parser.add_argument("--csv-path", default=str(BASE_DIR / "data" / "explicit_ratings_from_kafka.csv"),
+                        help="Path to ratings CSV.")
+    parser.add_argument("--trainset-output", default=str(BASE_DIR / "data" / "surprise_trainset.pkl"),
+                        help="Output path for Surprise trainset pickle.")
+    parser.add_argument("--testset-output", default=str(BASE_DIR / "data" / "surprise_testset.pkl"),
+                        help="Output path for Surprise testset pickle.")
+    parser.add_argument("--test-size", type=float, default=0.2,
+                        help="Fraction of ratings for the test split.")
+    parser.add_argument("--random-state", type=int, default=42, help="Random seed.")
+    args = parser.parse_args()
+
+    train, test, _ = prepare_surprise_data(
+        csv_path=args.csv_path,
+        test_size=args.test_size,
+        random_state=args.random_state,
+        trainset_output_path=args.trainset_output,
+        testset_output_path=args.testset_output,
+    )
+    print(f"Trainset size (number of ratings): {train.n_ratings}")
+    print(f"Trainset number of users: {train.n_users}")
+    print(f"Trainset number of items: {train.n_items}")
+    print(f"Testset size (number of ratings): {len(test)}")
+
+
 if __name__ == '__main__':
-
-	TRAIN_SAVE_PATH = '../data/surprise_trainset.pkl'
-	TEST_SAVE_PATH = '../data/surprise_testset.pkl'
-	CSV_PATH = "../data/explicit_ratings_from_kafka.csv"
-
-	train, test, _ = prepare_surprise_data(
-	    csv_path=CSV_PATH,
-	    test_size=0.2,
-	    random_state=42,
-	    trainset_output_path=TRAIN_SAVE_PATH,
-	    testset_output_path=TEST_SAVE_PATH
-	)
-	# For the trainset:
-	# The trainset object has a 'n_ratings' attribute
-	print(f"Trainset size (number of ratings): {train.n_ratings}")
-	print(f"Trainset number of users: {train.n_users}")
-	print(f"Trainset number of items: {train.n_items}")
-	# For the testset:
-	print(f"Testset size (number of ratings): {len(test)}")
+    main()

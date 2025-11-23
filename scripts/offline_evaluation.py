@@ -1,9 +1,12 @@
-from surprise import accuracy
+import argparse
+import json
 import os
 import pickle
 from collections import defaultdict
-import pandas as pd
-import numpy as np
+from datetime import datetime
+from pathlib import Path
+
+from surprise import accuracy
 
 # ---------- Helper Functions ----------
 def load_model(model_path):
@@ -36,15 +39,6 @@ def load_train_test_set(trainset_path, testset_path):
 	return loaded_trainset, loaded_testset
 
 # ---------- Evaluation Metrics ----------
-
-# def evaluate_predicted_ratings(predictions, name="SVD"):
-
-# 	rmse = accuracy.rmse(predictions, verbose=False)
-# 	mae = accuracy.mae(predictions, verbose=False)
-# 	print(f"{name} -> RMSE: {rmse:.4f}, MAE: {mae:.4f}")
-# 	return rmse, mae
-
-from surprise import accuracy
 
 def evaluate_predicted_ratings(predictions, trainset, name="SVD"):
     """
@@ -191,33 +185,99 @@ def hit_rate_at_k(predictions, k=10, threshold=4.0, show_ratings=False):
 
     return hits / len(user_est_true) if user_est_true else 0
 
+
+def run_full_evaluation(model_path, trainset_path, testset_path, k=20, threshold=3.5):
+    model = load_model(model_path)
+    if model is None:
+        raise FileNotFoundError(model_path)
+
+    trainset, testset = load_train_test_set(trainset_path, testset_path)
+    if trainset is None or testset is None:
+        raise FileNotFoundError("Trainset or testset missing.")
+
+    predictions = model.test(testset)
+    rating_metrics = evaluate_predicted_ratings(predictions, trainset, "SVD")
+
+    precisions, recalls = precision_recall_at_k(
+        predictions, k=k, threshold=threshold, trainset=trainset
+    )
+    mean_precision = sum(precisions.values()) / len(precisions) if precisions else 0.0
+    mean_recall = sum(recalls.values()) / len(recalls) if recalls else 0.0
+    mrr = mean_reciprocal_rank(predictions, threshold=threshold)
+    hr = hit_rate_at_k(predictions, k=k, threshold=threshold)
+
+    metrics = {
+        **rating_metrics,
+        "precision_at_k": mean_precision,
+        "recall_at_k": mean_recall,
+        "hit_rate_at_k": hr,
+        "mrr": mrr,
+        "k": k,
+        "relevance_threshold": threshold,
+        "generated_at": datetime.utcnow().isoformat(),
+    }
+    return metrics
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run offline evaluation and emit metrics.")
+    parser.add_argument("--model-path", default="models/svd_model.pkl",
+                        help="Path to the trained model pickle.")
+    parser.add_argument("--trainset-path", default="data/surprise_trainset.pkl",
+                        help="Path to Surprise trainset pickle.")
+    parser.add_argument("--testset-path", default="data/surprise_testset.pkl",
+                        help="Path to Surprise testset pickle.")
+    parser.add_argument("--k", type=int, default=20, help="Cutoff for ranking metrics.")
+    parser.add_argument("--threshold", type=float, default=3.5,
+                        help="Relevance threshold for ranking metrics.")
+    parser.add_argument("--metrics-out", help="Optional path to store metrics JSON.")
+    parser.add_argument("--rmse-max", type=float, default=None,
+                        help="Maximum acceptable RMSE. Abort if exceeded.")
+    parser.add_argument("--precision-min", type=float, default=None,
+                        help="Minimum acceptable precision@k.")
+    parser.add_argument("--recall-min", type=float, default=None,
+                        help="Minimum acceptable recall@k.")
+    parser.add_argument("--hit-rate-min", type=float, default=None,
+                        help="Minimum acceptable hit rate@k.")
+    parser.add_argument("--mrr-min", type=float, default=None,
+                        help="Minimum acceptable MRR.")
+    args = parser.parse_args()
+
+    metrics = run_full_evaluation(
+        args.model_path, args.trainset_path, args.testset_path, k=args.k, threshold=args.threshold
+    )
+
+    print("\n=== Offline Evaluation Summary ===")
+    for key in ["rmse_all", "mae_all", "precision_at_k", "recall_at_k", "hit_rate_at_k", "mrr"]:
+        if key in metrics:
+            print(f"{key}: {metrics[key]:.4f}")
+
+    if args.metrics_out:
+        metrics_path = Path(args.metrics_out)
+        metrics_path.parent.mkdir(parents=True, exist_ok=True)
+        metrics_path.write_text(json.dumps(metrics, indent=2))
+        print(f"\nMetrics written to {metrics_path}")
+
+    failures = []
+    if args.rmse_max is not None and metrics["rmse_all"] > args.rmse_max:
+        failures.append(f"RMSE {metrics['rmse_all']:.4f} > {args.rmse_max}")
+    if args.precision_min is not None and metrics["precision_at_k"] < args.precision_min:
+        failures.append(f"Precision@{args.k} {metrics['precision_at_k']:.4f} < {args.precision_min}")
+    if args.recall_min is not None and metrics["recall_at_k"] < args.recall_min:
+        failures.append(f"Recall@{args.k} {metrics['recall_at_k']:.4f} < {args.recall_min}")
+    if args.hit_rate_min is not None and metrics["hit_rate_at_k"] < args.hit_rate_min:
+        failures.append(f"HitRate@{args.k} {metrics['hit_rate_at_k']:.4f} < {args.hit_rate_min}")
+    if args.mrr_min is not None and metrics["mrr"] < args.mrr_min:
+        failures.append(f"MRR {metrics['mrr']:.4f} < {args.mrr_min}")
+
+    if failures:
+        print("\n❌ Evaluation failed thresholds:")
+        for reason in failures:
+            print(f"- {reason}")
+        raise SystemExit(2)
+
+    print("\n✅ Evaluation passed all thresholds.")
+
+
 if __name__ == "__main__":
-
-	model = load_model("../model/svd_model.pkl")
-
-	trainset_path = "../data/surprise_trainset.pkl"
-	testset_path = "../data/surprise_testset.pkl"
-
-
-	# Load the trainset and testset
-	trainset, testset = load_train_test_set(trainset_path, testset_path)
-
-	# Generate predictions on test set
-	predictions = model.test(testset)
-
-	# Predictive metrics
-	evaluate_predicted_ratings(predictions, trainset, "SVD")
-
-	# Ranking metrics
-	K = 20
-	threshold = 3.5
-	precisions, recalls = precision_recall_at_k(predictions, k=K, threshold=threshold, trainset=trainset)
-	mean_precision = sum(precisions.values()) / len(precisions)
-	mean_recall = sum(recalls.values()) / len(recalls)
-	mrr = mean_reciprocal_rank(predictions, threshold=threshold)
-	hr = hit_rate_at_k(predictions, k=K, threshold=threshold)
-
-	print(f"Precision@{K}: {mean_precision:.4f}")
-	print(f"Recall@{K}: {mean_recall:.4f}")
-	print(f"Hit Rate@{K}: {hr:.4f}")
-	print(f"Mean Reciprocal Rank: {mrr:.4f}")
+    main()
