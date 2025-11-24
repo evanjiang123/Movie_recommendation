@@ -62,7 +62,8 @@ EOF
 
 echo "Reloading recommender-loadbalancer..."
 docker cp nginx.conf recommender-loadbalancer:/tmp/nginx.conf
-docker exec recommender-loadbalancer mv /tmp/nginx.conf /etc/nginx/nginx.conf
+docker exec recommender-loadbalancer sh -c 'cat /tmp/nginx.conf > /etc/nginx/nginx.conf'
+docker exec recommender-loadbalancer rm -f /tmp/nginx.conf
 docker exec recommender-loadbalancer nginx -s reload >/dev/null 2>&1 || docker restart recommender-loadbalancer
 
 sleep 2
