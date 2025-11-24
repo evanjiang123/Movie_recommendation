@@ -61,28 +61,108 @@ def stop_container(name: str, dry_run: bool):
     run_cmd(["docker", "rm", "-f", name], dry_run=dry_run, check=False)
 
 
+def check_online_metric(url: str, metric_name: str, minimum: float) -> bool:
+    if not url or minimum is None:
+        return True
+    try:
+        resp = requests.get(url, timeout=5)
+        resp.raise_for_status()
+        for line in resp.text.splitlines():
+            if line.startswith(metric_name):
+                parts = line.split()
+                if len(parts) >= 2:
+                    value = float(parts[1])
+                    print(f"Online metric {metric_name}={value:.4f} (threshold {minimum})")
+                    return value >= minimum
+        print(f"Metric {metric_name} not found in {url}")
+        return False
+    except Exception as exc:  # pylint: disable=broad-except
+        print(f"Failed to fetch online metrics: {exc}")
+        return False
+
+
+def apply_equal_weights():
+    tmp_path = Path("/tmp/nginx-equal.conf")
+    tmp_path.write_text(
+        "events { worker_connections 1024; }\n"
+        "http {\n"
+        "  upstream recommender_backend {\n"
+        "    least_conn;\n"
+        "    server recommender-blue:8080 weight=1 max_fails=3 fail_timeout=30s;\n"
+        "    server recommender-green:8080 weight=1 max_fails=3 fail_timeout=30s;\n"
+        "  }\n"
+        "  server {\n"
+        "    listen 80;\n"
+        "    location /nginx-health { return 200 \"healthy\\n\"; add_header Content-Type text/plain; }\n"
+        "    location / { proxy_pass http://recommender_backend; proxy_set_header Host $host; }\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def perform_staged_shift(target_color: str, previous_color: str, args, dry_run: bool) -> bool:
+    if dry_run:
+        print("(dry-run) Skipping staged shift.")
+        return True
+
+    lb_health_url = f"{args.lb_url}{args.health_path}"
+
+    def guard(stage: str) -> bool:
+        print(f"Validating before stage '{stage}' ...")
+        if not wait_for_health(lb_health_url, args.health_attempts, args.health_interval, dry_run=False):
+            print("Health check failed during staged shift.")
+            return False
+        if args.online_metrics_url and args.online_metric_min is not None:
+            if not check_online_metric(args.online_metrics_url, args.online_metric_name, args.online_metric_min):
+                print("Online metric below threshold during staged shift.")
+                return False
+        return True
+
+    phases = [
+        ("old-primary", previous_color, "Keeping previous color primary (new = 25%)"),
+        ("equal", None, "Balancing traffic 50/50"),
+        ("new-primary", target_color, "Making new color primary (≈75%)"),
+        ("final", target_color, "Final check before optional 100% cutover"),
+    ]
+
+    for name, color, desc in phases:
+        print(f"\n[Staged shift] {desc}")
+        if not guard(name):
+            print("Staged shift guard failed, reverting to previous primary.")
+            subprocess.run(["bash", "scripts/switch-traffic.sh", previous_color], check=False)
+            return False
+
+        if name == "equal":
+            tmp_conf = apply_equal_weights()
+            subprocess.run(["docker", "cp", str(tmp_conf), "recommender-loadbalancer:/etc/nginx/nginx.conf"], check=False)
+            subprocess.run(["docker", "exec", "recommender-loadbalancer", "nginx", "-s", "reload"], check=False)
+        else:
+            subprocess.run(["bash", "scripts/switch-traffic.sh", color], check=False)
+
+        print(f"Waiting {args.shift_wait}s before next stage...")
+        time.sleep(args.shift_wait)
+
+    if args.stop_old_on_success:
+        print(f"Stopping {previous_color} container per --stop-old-on-success")
+        subprocess.run(["docker", "stop", f"recommender-{previous_color}"], check=False)
+
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Automate retraining and deployment pipeline.")
     parser.add_argument("--execute", action="store_true",
                         help="Actually run commands (otherwise dry-run).")
     parser.add_argument("--skip-ingest", action="store_true",
                         help="Skip Kafka ingestion step.")
-    parser.add_argument("--append-data", action="store_true",
-                        help="Append to ratings CSV when ingesting.")
-    parser.add_argument("--ingest-mode", choices=["stream", "historical"],
-                        default="historical", help="Kafka ingestion mode.")
     parser.add_argument("--kafka-server", default="fall2025-comp585.cs.mcgill.ca:9092",
                         help="Kafka bootstrap server.")
     parser.add_argument("--team-number", type=int, default=2,
                         help="Team/topic identifier for Kafka.")
-    parser.add_argument("--ratings-csv", default=str(REPO_ROOT / "data" / "explicit_ratings_from_kafka.csv"),
-                        help="Path to ratings CSV.")
-    parser.add_argument("--max-rows", type=int, default=100000,
-                        help="Maximum new rows to pull from Kafka per run (0 = unlimited).")
-    parser.add_argument("--trainset-path", default=str(REPO_ROOT / "data" / "surprise_trainset.pkl"))
-    parser.add_argument("--testset-path", default=str(REPO_ROOT / "data" / "surprise_testset.pkl"))
-    parser.add_argument("--model-path", default=str(REPO_ROOT / "models" / "svd_model.pkl"))
-    parser.add_argument("--test-size", type=float, default=0.2, help="Test split fraction.")
+    parser.add_argument("--test-size", type=float, default=0.2,
+                        help="Fraction of data used for the Surprise test split.")
     parser.add_argument("--k", type=int, default=20, help="Ranking cutoff for evaluation.")
     parser.add_argument("--threshold", type=float, default=3.5,
                         help="Relevance threshold for ranking metrics.")
@@ -96,19 +176,27 @@ def main():
                         help="Abort if hit-rate@k falls below this value.")
     parser.add_argument("--mrr-min", type=float, default=0.05,
                         help="Abort if MRR falls below this value.")
-    parser.add_argument("--image-name", default="comp585-recommender",
-                        help="Docker image base name.")
-    parser.add_argument("--canary-port", type=int, default=18080)
-    parser.add_argument("--stable-port", type=int, default=8080)
-    parser.add_argument("--canary-name", default="movie-rec-canary")
-    parser.add_argument("--stable-name", default="movie-rec")
     parser.add_argument("--health-path", default="/health")
     parser.add_argument("--health-attempts", type=int, default=10)
     parser.add_argument("--health-interval", type=float, default=6.0)
-    parser.add_argument("--skip-deploy", action="store_true",
-                        help="Stop after evaluation without deploying.")
     parser.add_argument("--release-log", default=str(REPO_ROOT / "reports" / "release_history.jsonl"))
     parser.add_argument("--metrics-out", default=str(REPO_ROOT / "reports" / "latest_metrics.json"))
+    parser.add_argument("--staged-shift", action="store_true", default=True,
+                        help="Enable staged traffic shift checks after deploy (default: on).")
+    parser.add_argument("--shift-wait", type=int, default=3600,
+                        help="Seconds to wait between staged traffic shifts (default: 3600).")
+    parser.add_argument("--lb-url", default="http://127.0.0.1:8082",
+                        help="Base URL for load balancer health endpoint.")
+    parser.add_argument("--online-metrics-url", default="http://127.0.0.1:9108/metrics",
+                        help="HTTP endpoint exposing online metrics (Prometheus text).")
+    parser.add_argument("--online-metric-name", default="online_positive_rating_rate",
+                        help="Metric name to check before advancing staged shifts.")
+    parser.add_argument("--online-metric-min", type=float, default=0.35,
+                        help="Minimum acceptable value for the online metric (default: 0.35).")
+    parser.add_argument("--stop-old-on-success", action="store_true", default=True,
+                        help="Stop the previous color container after staged shift completes.")
+    parser.add_argument("--release-log-path", default=str(REPO_ROOT / "reports" / "release_history.jsonl"))
+    parser.add_argument("--metrics-out-path", default=str(REPO_ROOT / "reports" / "latest_metrics.json"))
     args = parser.parse_args()
 
     dry_run = not args.execute
@@ -118,31 +206,36 @@ def main():
         "timestamp": datetime.utcnow().isoformat(),
         "image": None,
         "status": "pending",
-        "metrics_file": args.metrics_out,
+        "metrics_file": args.metrics_out_path,
     }
-    release_log_path = Path(args.release_log)
+    release_log_path = Path(args.release_log_path)
 
     try:
+        ratings_csv = str(REPO_ROOT / "data" / "explicit_ratings_from_kafka.csv")
+        max_rows = 100000
+        ingest_mode = "stream"
         if not args.skip_ingest:
             ingest_cmd = [
                 PYTHON_BIN,
                 str(REPO_ROOT / "scripts" / "extract_explicit_ratings.py"),
-                "--mode", args.ingest_mode,
+                "--mode", ingest_mode,
                 "--kafka-server", args.kafka_server,
                 "--team-number", str(args.team_number),
-                "--output-file", args.ratings_csv,
-                "--max-rows", str(args.max_rows),
+                "--output-file", ratings_csv,
+                "--max-rows", str(max_rows),
             ]
             if args.append_data:
                 ingest_cmd.append("--append")
             run_cmd(ingest_cmd, dry_run=dry_run)
 
+        trainset_path = str(REPO_ROOT / "data" / "surprise_trainset.pkl")
+        testset_path = str(REPO_ROOT / "data" / "surprise_testset.pkl")
         split_cmd = [
             PYTHON_BIN,
             str(REPO_ROOT / "scripts" / "split_train_test_set.py"),
-            "--csv-path", args.ratings_csv,
-            "--trainset-output", args.trainset_path,
-            "--testset-output", args.testset_path,
+            "--csv-path", ratings_csv,
+            "--trainset-output", trainset_path,
+            "--testset-output", testset_path,
             "--test-size", str(args.test_size),
         ]
         run_cmd(split_cmd, dry_run=dry_run)
@@ -151,21 +244,21 @@ def main():
             PYTHON_BIN,
             str(REPO_ROOT / "scripts" / "train_surprise_models.py"),
             "--model", "svd",
-            "--output_model_path", args.model_path,
-            "--trainset-path", args.trainset_path,
-            "--testset-path", args.testset_path,
+            "--output_model_path", str(REPO_ROOT / "models" / "svd_model.pkl"),
+            "--trainset-path", trainset_path,
+            "--testset-path", testset_path,
         ]
         run_cmd(train_cmd, dry_run=dry_run)
 
         eval_cmd = [
             PYTHON_BIN,
             str(REPO_ROOT / "scripts" / "offline_evaluation.py"),
-            "--model-path", args.model_path,
-            "--trainset-path", args.trainset_path,
-            "--testset-path", args.testset_path,
+            "--model-path", str(REPO_ROOT / "models" / "svd_model.pkl"),
+            "--trainset-path", trainset_path,
+            "--testset-path", testset_path,
             "--k", str(args.k),
             "--threshold", str(args.threshold),
-            "--metrics-out", args.metrics_out,
+            "--metrics-out", args.metrics_out_path,
             "--rmse-max", str(args.rmse_max),
             "--precision-min", str(args.precision_min),
             "--recall-min", str(args.recall_min),
@@ -174,58 +267,34 @@ def main():
         ]
         run_cmd(eval_cmd, dry_run=dry_run)
 
-        if args.skip_deploy:
-            release_entry["status"] = "evaluated"
-            append_release_log(release_log_path, release_entry)
-            print("Skipping deployment per --skip-deploy flag.")
-            return
-
-        image_tag = f"{args.image_name}:{release_id}"
+        image_tag = f"comp585-recommender:{release_id}"
         release_entry["image"] = image_tag
-        build_cmd = ["docker", "build", "-t", image_tag, "."]
-        run_cmd(build_cmd, dry_run=dry_run, cwd=REPO_ROOT)
 
-        canary_cmd = [
-            "docker",
-            "run",
-            "-d",
-            "--rm",
-            "--name",
-            args.canary_name,
-            "-p",
-            f"{args.canary_port}:8080",
-            image_tag,
-        ]
-        run_cmd(canary_cmd, dry_run=dry_run)
+        env = os.environ.copy()
+        env["MODEL_VERSION"] = release_id
+        bg_cmd = ["docker-compose", "build", "recommender-blue", "recommender-green"]
+        run_cmd(bg_cmd, dry_run=dry_run, cwd=REPO_ROOT)
 
-        health_url = f"http://127.0.0.1:{args.canary_port}{args.health_path}"
-        healthy = wait_for_health(health_url, args.health_attempts, args.health_interval, dry_run)
-        if not healthy:
-            stop_container(args.canary_name, dry_run=dry_run)
-            release_entry["status"] = "aborted"
-            release_entry["reason"] = "Health checks failed"
-            append_release_log(release_log_path, release_entry)
-            raise SystemExit("Canary deployment failed health checks.")
+        target_color = os.environ.get("BG_TARGET_COLOR", "green")
+        previous_color = "blue" if target_color == "green" else "green"
+        deploy_cmd = ["bash", "scripts/deploy-blue-green.sh", target_color, release_id]
+        run_cmd(deploy_cmd, dry_run=dry_run, cwd=REPO_ROOT)
 
-        # Promote canary to stable deployment
-        stop_container(args.stable_name, dry_run=dry_run)
-        promote_cmd = [
-            "docker",
-            "run",
-            "-d",
-            "--rm",
-            "--name",
-            args.stable_name,
-            "-p",
-            f"{args.stable_port}:8080",
-            image_tag,
-        ]
-        run_cmd(promote_cmd, dry_run=dry_run)
+        initial_color = previous_color if args.staged_shift else target_color
+        switch_cmd = ["bash", "scripts/switch-traffic.sh", initial_color]
+        run_cmd(switch_cmd, dry_run=dry_run, cwd=REPO_ROOT)
+
+        if args.staged_shift:
+            ok = perform_staged_shift(target_color, previous_color, args, dry_run)
+            if not ok:
+                release_entry["status"] = "aborted"
+                release_entry["reason"] = "Staged traffic shift failed"
+                append_release_log(release_log_path, release_entry)
+                raise SystemExit("Staged traffic shift failed; reverted to previous version.")
 
         release_entry["status"] = "deployed"
         append_release_log(release_log_path, release_entry)
-        stop_container(args.canary_name, dry_run=dry_run)
-        print("\n✅ Release deployed successfully.")
+        print("\n✅ Blue/green deployment complete.")
 
     except subprocess.CalledProcessError as exc:
         release_entry["status"] = "failed"
