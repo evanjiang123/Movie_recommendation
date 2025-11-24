@@ -273,7 +273,7 @@ def main():
 
         env = os.environ.copy()
         env["MODEL_VERSION"] = release_id
-        bg_cmd = ["docker-compose", "build", "recommender-blue", "recommender-green"]
+        bg_cmd = ["docker", "compose", "build", "recommender-blue", "recommender-green"]
         run_cmd(bg_cmd, dry_run=dry_run, cwd=REPO_ROOT)
 
         target_color = os.environ.get("BG_TARGET_COLOR", "green")
