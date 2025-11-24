@@ -62,21 +62,29 @@ docker run --rm comp585-recommender:m2 pytest -q tests/
 
 ## Automated retraining & deployment
 
-Use the orchestration script to pull new Kafka ratings, retrain SVD, run offline evaluation, and (optionally) deploy a canary release automatically:
+Use the orchestration script to pull new Kafka ratings, retrain SVD (inside the pipeline container), run offline evaluation, and roll out via blue/green:
 
 ```bash
 # Dry-run (prints the steps without executing)
 python scripts/automate_release.py
 
-# Execute the full pipeline with health-checked canary deployment
-python scripts/automate_release.py --execute --append-data
+# Execute the full pipeline
+python scripts/automate_release.py --execute
 ```
 
-Key options:
+During execution the script:
 
-- `--skip-ingest` – leave existing `data/explicit_ratings_from_kafka.csv` untouched.
-- `--skip-deploy` – stop after evaluation (useful for CI checks).
-- `--rmse-max`, `--precision-min`, etc. – gate releases on offline metrics.
-- `--release-log reports/release_history.jsonl` – JSONL log of successful and aborted releases.
+1. Runs `scripts/extract_explicit_ratings.py` (stream mode) to append fresh ratings.
+2. Calls `docker run --rm comp585-recommender:pipeline ...` for each ML step (`split_train_test_set.py`, `train_surprise_models.py`, `offline_evaluation.py`), so all model code runs under Python 3.10 with the correct SciPy/Surprise stack.
+3. Builds and deploys the new version with `docker compose` (recommender-blue/green) on the host.
+4. Performs staged traffic shifts (25% → 50% → 75% → final) with `/health` and online KPI checks, rolling back if thresholds fail.
 
-The script builds a timestamped Docker image, runs a canary container on port `18080`, polls `/health`, and only replaces the stable container if health checks succeed. Schedule the same command (with `--execute`) via cron or CI to satisfy the “every 3 days” automated update requirement.
+Key flags:
+
+- `--skip-ingest` – reuse the existing CSV (skip Kafka).
+- `--test-size`, `--rmse-max`, `--precision-min`, etc. – control Surprise split and offline gates.
+- `--shift-wait` (default 3600s) – soak time between staged traffic shifts.
+- `--online-metric-min` (default 0.35) – minimum positive rating rate before advancing stages.
+- `--stop-old-on-success` – stop the old color’s container after the rollout.
+
+Schedule `python scripts/automate_release.py --execute` via cron/CI every 3 days to meet the milestone requirement. The script writes release records to `reports/release_history.jsonl` for provenance.

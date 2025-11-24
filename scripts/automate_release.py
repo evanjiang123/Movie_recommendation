@@ -232,31 +232,37 @@ def main():
         trainset_path = str(REPO_ROOT / "data" / "surprise_trainset.pkl")
         testset_path = str(REPO_ROOT / "data" / "surprise_testset.pkl")
         split_cmd = [
-            PYTHON_BIN,
-            str(REPO_ROOT / "scripts" / "split_train_test_set.py"),
-            "--csv-path", ratings_csv,
-            "--trainset-output", trainset_path,
-            "--testset-output", testset_path,
+            "docker", "run", "--rm",
+            "-v", f"{REPO_ROOT}:/app",
+            "comp585-recommender:pipeline",
+            "python", "scripts/split_train_test_set.py",
+            "--csv-path", "data/explicit_ratings_from_kafka.csv",
+            "--trainset-output", "data/surprise_trainset.pkl",
+            "--testset-output", "data/surprise_testset.pkl",
             "--test-size", str(args.test_size),
         ]
         run_cmd(split_cmd, dry_run=dry_run)
 
         train_cmd = [
-            PYTHON_BIN,
-            str(REPO_ROOT / "scripts" / "train_surprise_models.py"),
+            "docker", "run", "--rm",
+            "-v", f"{REPO_ROOT}:/app",
+            "comp585-recommender:pipeline",
+            "python", "scripts/train_surprise_models.py",
             "--model", "svd",
-            "--output_model_path", str(REPO_ROOT / "models" / "svd_model.pkl"),
-            "--trainset-path", trainset_path,
-            "--testset-path", testset_path,
+            "--output_model_path", "models/svd_model.pkl",
+            "--trainset-path", "data/surprise_trainset.pkl",
+            "--testset-path", "data/surprise_testset.pkl",
         ]
         run_cmd(train_cmd, dry_run=dry_run)
 
         eval_cmd = [
-            PYTHON_BIN,
-            str(REPO_ROOT / "scripts" / "offline_evaluation.py"),
-            "--model-path", str(REPO_ROOT / "models" / "svd_model.pkl"),
-            "--trainset-path", trainset_path,
-            "--testset-path", testset_path,
+            "docker", "run", "--rm",
+            "-v", f"{REPO_ROOT}:/app",
+            "comp585-recommender:pipeline",
+            "python", "scripts/offline_evaluation.py",
+            "--model-path", "models/svd_model.pkl",
+            "--trainset-path", "data/surprise_trainset.pkl",
+            "--testset-path", "data/surprise_testset.pkl",
             "--k", str(args.k),
             "--threshold", str(args.threshold),
             "--metrics-out", args.metrics_out_path,
