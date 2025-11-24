@@ -87,6 +87,14 @@ Key flags:
 - `--online-metric-min` (default 0.35) – minimum positive rating rate before advancing stages.
 - `--stop-old-on-success` – stop the old color’s container after the rollout.
 
+When to use specific flags:
+
+- **One-off bootstrap**: run `python scripts/extract_explicit_ratings.py --mode historical --output-file data/explicit_ratings_from_kafka.csv` once to populate the CSV with the backlog. Thereafter, let the pipeline append new ratings via stream mode (default).
+- **Quick canary cycles**: add `--shift-wait 60` to shorten each phase to 60 seconds (useful for demos). For production cadence, stick with the default 3600s.
+- **Diagnostics**: pass `--skip-ingest` if you only want to retrain/deploy using the current data. Pass `--rmse-max`/`--precision-min` overrides to temporarily widen/tighten the offline gate.
+- **Custom KPI gating**: override `--online-metrics-url`, `--online-metric-name`, and `--online-metric-min` if you deploy the monitoring stack elsewhere or want a different metric (e.g., `online_user_engagement_rate`).
+- **Disable staged shift**: if you ever need an instant blue→green swap, pass `--staged-shift False` (or `--no-staged-shift`); the script will deploy the idle color and immediately replace the old container.
+
 Schedule `python scripts/automate_release.py --execute` via cron/CI every 3 days to meet the milestone requirement. The script writes release records to `reports/release_history.jsonl` for provenance.
 
 
