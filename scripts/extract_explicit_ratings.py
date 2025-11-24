@@ -36,18 +36,20 @@ def _open_writer(path: str, append: bool):
 
 
 def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100000, team_number=2,
-                                         append=False):
+                                         append=False, max_duration=60):
     full_topic = f"movielog{team_number}"
     # set to 0
     ratings_extracted=0
+    start_time = time.time()
     try:
         consumer = KafkaConsumer(
             full_topic,
             bootstrap_servers=[kafka_server],
-            auto_offset_reset='latest', # add comma
+            auto_offset_reset='latest',
             enable_auto_commit=True,
             group_id='explicit_rating_extractor',
-            value_deserializer=lambda x: x.decode('utf-8') if x else None
+            value_deserializer=lambda x: x.decode('utf-8') if x else None,
+            consumer_timeout_ms=5000  # exit if idle for 5s
         )
 
         outfile, writer = _open_writer(output_file, append)
@@ -61,27 +63,20 @@ def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100
                 rating_match = re.match(r'^([^,]+),(\d+),GET /rate/([^=]+)=([0-9.]+)', line)
 
                 if rating_match:
-                    #timestamp = rating_match.group(1)
-                    #raw timestamp, before normalizing
-                    #raw_ts = rating_match.group(1)
                     raw_ts = edgecase_timestamp(rating_match.group(1))
-
-
                     user_id = rating_match.group(2)
                     movie_id = rating_match.group(3)
                     rating = rating_match.group(4)
 
-                    # Use the (fixed) raw timestamp directly — skip if empty/falsy
                     timestamp = raw_ts if raw_ts else None
                     if timestamp is None:
                         print(f"Skipped invalid/empty timestamp: {raw_ts!r}")
                         continue
                     else:
-                        if ratings_extracted < 5:  # show first few only
+                        if ratings_extracted < 5:
                             print(f"Timestamp (edge-case fixed if needed): {raw_ts}")
 
                     try:
-
                         float(rating)
                         writer.writerow([user_id, movie_id, rating, timestamp])
                         ratings_extracted += 1
@@ -92,9 +87,13 @@ def extract_explicit_ratings_from_stream(kafka_server, output_file, max_rows=100
 
                         if max_rows and ratings_extracted >= max_rows:
                             break
-
                     except ValueError:
                         continue
+
+                elapsed = time.time() - start_time
+                if elapsed >= max_duration:
+                    print(f"Reached max_duration={max_duration}s, stopping stream ingestion.")
+                    break
 
     except KeyboardInterrupt:
         print(f"Extraction interrupted")
