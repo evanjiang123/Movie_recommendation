@@ -3,6 +3,7 @@ import csv
 import os
 import sys
 import re
+import time
 from kafka import KafkaConsumer
 
 from datetime import datetime
