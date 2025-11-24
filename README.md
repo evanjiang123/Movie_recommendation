@@ -75,9 +75,9 @@ python scripts/automate_release.py --execute
 During execution the script:
 
 1. Runs `scripts/extract_explicit_ratings.py` (stream mode) to append fresh ratings.
-2. Calls `docker run --rm comp585-recommender:pipeline ...` for each ML step (`split_train_test_set.py`, `train_surprise_models.py`, `offline_evaluation.py`), so all model code runs under Python 3.10 with the correct SciPy/Surprise stack.
+2. Calls `docker run --rm comp585-recommender:pipeline ...` for each ML step (`split_train_test_set.py`, `train_surprise_models.py`, `offline_evaluation.py`), so all model code runs under Python 3.10 with the correct SciPy/Surprise stack while the host stays clean.
 3. Builds and deploys the new version with `docker compose` (recommender-blue/green) on the host.
-4. Performs staged traffic shifts (25% → 50% → 75% → final) with `/health` and online KPI checks, rolling back if thresholds fail.
+4. Performs staged traffic shifts (25% → 50% → 75% → final) using static nginx configs (`nginx-blue-primary.conf`, `nginx-equal.conf`, `nginx-green-primary.conf`) and `/health` + online KPI checks, rolling back if thresholds fail.
 
 Key flags:
 
@@ -88,3 +88,58 @@ Key flags:
 - `--stop-old-on-success` – stop the old color’s container after the rollout.
 
 Schedule `python scripts/automate_release.py --execute` via cron/CI every 3 days to meet the milestone requirement. The script writes release records to `reports/release_history.jsonl` for provenance.
+
+
+                               ┌───────────────────────────┐
+                               │   Kafka (movielog2)       │
+                               └────────────┬──────────────┘
+                                            │
+                            ingest ratings  │
+                                  ┌─────────▼──────────┐
+                                  │ Host: automate_    │
+                                  │ release.py runner  │
+                                  │ (Python script)    │
+                                  └─────────┬──────────┘
+                                            │
+                             docker run     │ 1) split/train/eval
+                                            │
+                  ┌─────────────────────────▼────────────────────────┐
+                  │  comp585-recommender:pipeline container          │
+                  │  (Python 3.10 + Surprise/SciPy)                  │
+                  │  • scripts/split_train_test_set.py               │
+                  │  • scripts/train_surprise_models.py              │
+                  │  • scripts/offline_evaluation.py                 │
+                  └─────────────────────────┬────────────────────────┘
+                                            │
+                         OK? offline metrics│
+                                  ┌─────────▼──────────┐
+                                  │ Host Docker daemon │
+                                  │ • docker compose   │
+                                  │   build/control    │
+                                  └─────────┬──────────┘
+                                            │
+                        build+deploy        │                staged traffic
+                                            │                (nginx configs)
+      ┌────────────────────┐      ┌─────────▼───────────┐        ┌─────────────────────┐
+      │ recommender-blue   │◀────▶│ recommender-        │◀──────▶│ recommender-load    │
+      │ container (old     │      │ green container     │        │ balancer (nginx)    │
+      │ model)             │      │ (new model)         │        │ static configs:     │
+      └────────────────────┘      └─────────▲───────────┘        │  blue-primary       │
+                                            │                    │  equal              │
+                                 stop old   │                    │  green-primary      │
+                                            │                    └────────┬────────────┘
+                                            │                             │
+                                            │ Health & KPI checks         │
+                                            │ (from monitoring stack)     │
+                                            │                             │
+              ┌─────────────────────────────┴─────────────────────────────▼─────────────┐
+              │        Monitoring docker-compose stack                                  │
+              │  • Prometheus (scrapes nginx /metrics, online exporter, blackbox)       │
+              │  • Grafana (dashboards on Prometheus data)                              │
+              │  • Blackbox exporter (probes nginx /health)                             │
+              │  • online_evaluator container (runs scripts/online_evaluation.py,       │
+              │    reads Kafka & container logs every few minutes, writes               │
+              │    /metrics-data/online_metrics.json via shared volume)                 │
+              │  • online_metrics_exporter container (serves online_metrics.json on     │
+              │    http://localhost:9108/metrics for Prometheus + pipeline KPI check)   │
+              └─────────────────────────────────────────────────────────────────────────┘
