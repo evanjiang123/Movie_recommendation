@@ -2,7 +2,6 @@ version: "3.8"
 
 volumes:
   recommendation_logs:
-  recommender_nginx_conf:
 
 services:
   nginx:
@@ -11,7 +10,7 @@ services:
     ports:
       - "8082:80"
     volumes:
-      - recommender_nginx_conf:/etc/nginx
+      - ./nginx-blue-primary.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       - recommender-blue
       - recommender-green

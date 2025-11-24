@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -82,8 +83,8 @@ def check_online_metric(url: str, metric_name: str, minimum: float) -> bool:
 
 
 def apply_equal_weights():
-    tmp_path = Path("/tmp/nginx-equal.conf")
-    tmp_path.write_text(
+    tmp_file = tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8")
+    tmp_file.write(
         "events { worker_connections 1024; }\n"
         "http {\n"
         "  upstream recommender_backend {\n"
@@ -96,10 +97,11 @@ def apply_equal_weights():
         "    location /nginx-health { return 200 \"healthy\\n\"; add_header Content-Type text/plain; }\n"
         "    location / { proxy_pass http://recommender_backend; proxy_set_header Host $host; }\n"
         "  }\n"
-        "}\n",
-        encoding="utf-8",
+        "}\n"
     )
-    return tmp_path
+    tmp_file.flush()
+    tmp_file.close()
+    return Path(tmp_file.name)
 
 
 def perform_staged_shift(target_color: str, previous_color: str, args, dry_run: bool) -> bool:
@@ -135,8 +137,10 @@ def perform_staged_shift(target_color: str, previous_color: str, args, dry_run: 
             return False
 
         if name == "equal":
-            tmp_conf = apply_equal_weights()
-            subprocess.run(["docker", "cp", str(tmp_conf), "recommender-loadbalancer:/etc/nginx/nginx.conf"], check=False)
+            subprocess.run(["docker", "cp", "nginx-equal.conf", "recommender-loadbalancer:/tmp/nginx.conf"], check=False)
+            subprocess.run(["docker", "exec", "recommender-loadbalancer",
+                            "sh", "-c", "cat /tmp/nginx.conf > /etc/nginx/nginx.conf"], check=False)
+            subprocess.run(["docker", "exec", "recommender-loadbalancer", "rm", "-f", "/tmp/nginx.conf"], check=False)
             subprocess.run(["docker", "exec", "recommender-loadbalancer", "nginx", "-s", "reload"], check=False)
         else:
             subprocess.run(["bash", "scripts/switch-traffic.sh", color], check=False)
