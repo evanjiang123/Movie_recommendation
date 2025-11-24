@@ -214,6 +214,7 @@ def main():
         ratings_csv = str(REPO_ROOT / "data" / "explicit_ratings_from_kafka.csv")
         max_rows = 100000
         ingest_mode = "stream"
+        append_data = True
         if not args.skip_ingest:
             ingest_cmd = [
                 PYTHON_BIN,
@@ -224,7 +225,7 @@ def main():
                 "--output-file", ratings_csv,
                 "--max-rows", str(max_rows),
             ]
-            if args.append_data:
+            if append_data:
                 ingest_cmd.append("--append")
             run_cmd(ingest_cmd, dry_run=dry_run)
 
