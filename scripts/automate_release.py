@@ -2,8 +2,9 @@
 """
 Automates the data ingestion → training → evaluation → canary deployment workflow.
 
-Run with `python scripts/automate_release.py --execute` to perform the full release,
+Run with `python scripts/automate_release.py --execute --metrics-out` to perform the full release,
 or without --execute to preview the steps (dry-run).
+or without --metrics-out to ignore offline metrics log.
 """
 from __future__ import annotations
 
