@@ -160,6 +160,7 @@ def main():
     parser = argparse.ArgumentParser(description="Automate retraining and deployment pipeline.")
     parser.add_argument("--execute", action="store_true",
                         help="Actually run commands (otherwise dry-run).")
+    parser.add_argument("--mode", default="stream")
     parser.add_argument("--skip-ingest", action="store_true",
                         help="Skip Kafka ingestion step.")
     parser.add_argument("--kafka-server", default="fall2025-comp585.cs.mcgill.ca:9092",
@@ -218,7 +219,8 @@ def main():
     try:
         ratings_csv = str(REPO_ROOT / "data" / "explicit_ratings_from_kafka.csv")
         max_rows = 100000
-        ingest_mode = "stream"
+        ingest_mode = args.mode
+        #"historical" #"stream"
         append_data = True
         if not args.skip_ingest:
             ingest_cmd = [
