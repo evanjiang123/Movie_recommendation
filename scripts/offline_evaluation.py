@@ -252,11 +252,19 @@ def main():
         if key in metrics:
             print(f"{key}: {metrics[key]:.4f}")
 
+    # if args.metrics_out:
+    #     metrics_path = Path(args.metrics_out)
+    #     metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    #     metrics_path.write_text(json.dumps(metrics, indent=2))
+    #     print(f"\nMetrics written to {metrics_path}")
+
     if args.metrics_out:
         metrics_path = Path(args.metrics_out)
         metrics_path.parent.mkdir(parents=True, exist_ok=True)
-        metrics_path.write_text(json.dumps(metrics, indent=2))
-        print(f"\nMetrics written to {metrics_path}")
+        
+        with metrics_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(metrics) + "\n")
+        print(f"\nMetrics appended to {metrics_path}")
 
     failures = []
     if args.rmse_max is not None and metrics["rmse_all"] > args.rmse_max:
