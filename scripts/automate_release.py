@@ -19,6 +19,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
+import hashlib
+import surprise
+
 import requests
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -155,6 +158,55 @@ def perform_staged_shift(target_color: str, previous_color: str, args, dry_run: 
 
     return True
 
+# for data provenance
+def sha256(path: str) -> str:
+    """Compute SHA256 of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8192), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+# for pipeline provenance
+def get_git_sha(repo_root: Path) -> str:
+    """Get current git commit SHA."""
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo_root
+    ).decode().strip()
+
+# for provenance log
+def write_provenance(
+    release_id: str,
+    ratings_csv: str,
+    repo_root: Path,
+    output_dir: Optional[Path] = None
+) -> Path:
+    """Write provenance.json for a model release."""
+    if output_dir is None:
+        output_dir = repo_root / "models"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    prov = {
+        "model_version": release_id,
+        "training_timestamp": datetime.utcnow().isoformat(),
+        "pipeline_git_sha": get_git_sha(repo_root),
+        "framework_versions": {
+            "python": sys.version,
+            "surprise": surprise.__version__,
+        },
+        "training_data": {
+            "source": "kafka",
+            "filename": "explicit_ratings_from_kafka.csv",  
+            "server": "fall2025-comp585.cs.mcgill.ca:9092",  # or args.kafka_server
+            "num_rows": sum(1 for _ in open(ratings_csv)) - 1,  # exclude header
+            "csv_sha256": sha256(ratings_csv),
+        }
+    }
+
+    prov_path = output_dir / f"{release_id}_provenance.json"
+    prov_path.write_text(json.dumps(prov, indent=2))
+    print(f"\n✅ Provenance written to {prov_path}")
+    return prov_path
 
 def main():
     parser = argparse.ArgumentParser(description="Automate retraining and deployment pipeline.")
@@ -261,6 +313,13 @@ def main():
             "--testset-path", "data/surprise_testset.pkl",
         ]
         run_cmd(train_cmd, dry_run=dry_run)
+
+        # Write provenance for this release
+        write_provenance(
+            release_id=release_id,
+            ratings_csv=ratings_csv,
+            repo_root=REPO_ROOT,
+        )
 
         eval_cmd = [
             "docker", "run", "--rm",
