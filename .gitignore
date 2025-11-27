@@ -79,8 +79,8 @@ recommendations.log
 docker-compose.override.yml
 
 # Data files (optional - uncomment if you don't want to track large datasets)
-# *.csv
-# *.pkl
+*.csv
+*.pkl
 
 # OS files
 .DS_Store
