@@ -20,12 +20,37 @@ deployment:
   tags:
     - Auto-test and deployment
   image: docker:latest
+  services:
+    - docker:dind
   script:
-    - docker stop recommender || true
-    - docker rm recommender || true
-    - docker build -t comp585-recommender:prod .
-    - docker run -d -p 8082:8080 --name recommender --restart unless-stopped comp585-recommender:prod
-    - sleep 5
-    - docker exec recommender curl -f http://localhost:8080/health || exit 1
+    # Determine which color to deploy to (blue or green)
+    - |
+      if docker ps | grep -q "recommender-blue.*Up"; then
+        NEW_COLOR="green"
+        OLD_COLOR="blue"
+      else
+        NEW_COLOR="blue"
+        OLD_COLOR="green"
+      fi
+    - echo "Deploying to $NEW_COLOR environment"
+
+    # Make scripts executable
+    - chmod +x scripts/*.sh
+
+    # Build and deploy to new color
+    - docker-compose build recommender-$NEW_COLOR
+    - docker-compose stop recommender-$NEW_COLOR || true
+    - MODEL_VERSION=$CI_COMMIT_SHORT_SHA docker-compose up -d recommender-$NEW_COLOR
+
+    # Wait for health check
+    - sleep 10
+    - docker exec recommender-$NEW_COLOR curl -f http://localhost:8080/health || exit 1
+
+    # Reload nginx to pick up the new instance
+    - docker exec recommender-loadbalancer nginx -s reload || true
+
+    # Success message
+    - echo "Deployed version $CI_COMMIT_SHORT_SHA to $NEW_COLOR"
+    - echo "To switch traffic, run ./scripts/switch-traffic.sh $NEW_COLOR"
   only:
     - main

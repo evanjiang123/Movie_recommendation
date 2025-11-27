@@ -13,39 +13,40 @@ from collections import defaultdict
 from kafka import KafkaConsumer
 
 
-def load_recommendations_from_container(container_name='recommender'):
-    """Load recommendation logs from Docker container."""
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] Loading recommendations from container...")
+def load_recommendations_from_file(log_file_path='/recommendation-logs/recommendations.log'):
+    """Load recommendation logs from shared volume."""
+    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] Loading recommendations from {log_file_path}...")
+    recommendations = {}
+
     try:
-        result = subprocess.run(
-            ['docker', 'exec', container_name, 'grep', '^{', '/app/recommendations.log'],
-            capture_output=True, text=True, check=True
-        )
-        recommendations = {}
-        for line in result.stdout.strip().split('\n'):
-            if not line:
-                continue
-            try:
-                log = json.loads(line)
-                if log.get('status') == 'success':
-                    user_id = log['user_id']
-                    timestamp = datetime.fromisoformat(log['timestamp'])
-                    movie_ids = log['movie_ids']
-                    if user_id not in recommendations or timestamp > recommendations[user_id]['timestamp']:
-                        recommendations[user_id] = {
-                            'timestamp': timestamp,
-                            'movie_ids': set(movie_ids),
-                            'tmdb_ids': log.get('tmdb_ids', [])
-                        }
-            except (json.JSONDecodeError, KeyError):
-                continue
+        if not os.path.exists(log_file_path):
+            print(f" Warning: Log file not found at {log_file_path}")
+            return {}
+
+        with open(log_file_path, 'r') as f:
+            for line in f:
+                line = line.strip()
+                if not line or not line.startswith('{'):
+                    continue
+                try:
+                    log = json.loads(line)
+                    if log.get('status') == 'success':
+                        user_id = log['user_id']
+                        timestamp = datetime.fromisoformat(log['timestamp'])
+                        movie_ids = log['movie_ids']
+                        if user_id not in recommendations or timestamp > recommendations[user_id]['timestamp']:
+                            recommendations[user_id] = {
+                                'timestamp': timestamp,
+                                'movie_ids': set(movie_ids),
+                                'tmdb_ids': log.get('tmdb_ids', [])
+                            }
+                except (json.JSONDecodeError, KeyError) as e:
+                    continue
+
         print(f" → Loaded {len(recommendations)} user recommendations")
         return recommendations
-    except subprocess.CalledProcessError as e:
-        print(f"Error reading from container: {e}")
-        return {}
     except Exception as e:
-        print(f"Unexpected error: {e}")
+        print(f"Error reading log file: {e}")
         return {}
 
 
@@ -100,7 +101,7 @@ def collect_ratings_from_kafka(max_duration_seconds=300, kafka_server='fall2025-
         print(f" → Collected {count} ratings from {len(user_ratings)} users")
         return dict(user_ratings)
     except Exception as e:
-        print(f" ⚠ Error collecting from Kafka: {e}")
+        print(f" Error collecting from Kafka: {e}")
         return {}
 
 
@@ -241,13 +242,13 @@ def main():
     print("=" * 60)
     print(f"Started at {datetime.now():%Y-%m-%d %H:%M:%S}\n")
 
-    container_name = os.environ.get('RECO_CONTAINER', 'recommender')
+    log_file = os.environ.get('RECOMMENDATION_LOG_FILE', '/recommendation-logs/recommendations.log')
     kafka_server = os.environ.get('KAFKA_BROKER', 'fall2025-comp585.cs.mcgill.ca:9092')
 
-    print(f"Using container: {container_name}")
+    print(f"Using log file: {log_file}")
     print(f"Using Kafka server: {kafka_server}\n")
 
-    recommendations = load_recommendations_from_container(container_name=container_name)
+    recommendations = load_recommendations_from_file(log_file_path=log_file)
     if not recommendations:
         print(" No recommendations found in container logs.")
         return

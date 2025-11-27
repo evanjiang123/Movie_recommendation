@@ -22,8 +22,12 @@ from prometheus_client import (
 app = Flask(__name__)
 
 # Configure logging with 7-day rotation
+# Create logs directory if it doesn't exist
+import os
+os.makedirs('/app/logs', exist_ok=True)
+
 handler = TimedRotatingFileHandler(
-    'recommendations.log',
+    '/app/logs/recommendations.log',
     when='midnight',       # Rotate at midnight
     interval=1,            # Every 1 day
     backupCount=7          # Keep 7 days of logs
@@ -211,12 +215,29 @@ def metrics():
 
 @app.route("/health", methods=["GET"])
 def health_check():
-    """Simple healthcheck for Blackbox exporter."""
-    return jsonify({"status": "ok"}), 200
+    """Healthcheck endpoint for load balancer and monitoring."""
+    return jsonify({
+        "status": "ok",
+        "model_version": os.getenv("MODEL_VERSION", "v1"),
+        "deployment_color": os.getenv("DEPLOYMENT_COLOR", "unknown")
+    }), 200
+
+@app.route("/version", methods=["GET"])
+def version():
+    """Version information endpoint."""
+    return jsonify({
+        "model_name": os.getenv("MODEL_NAME", "svd"),
+        "model_version": os.getenv("MODEL_VERSION", "v1"),
+        "deployment_color": os.getenv("DEPLOYMENT_COLOR", "unknown"),
+        "python_version": "3.10",
+        "service": "movie-recommender"
+    }), 200
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Movie Recommendation Service - Use /recommend/<user_id>", 200
+    version_info = f"v{os.getenv('MODEL_VERSION', 'v1')}"
+    color = os.getenv('DEPLOYMENT_COLOR', 'unknown')
+    return f"Movie Recommendation Service [{version_info}/{color}] - Use /recommend/<user_id>", 200
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080, debug=False)
