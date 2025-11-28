@@ -52,6 +52,13 @@ ratings = pd.read_csv("data/explicit_ratings_from_kafka.csv")
 movies = pd.read_csv("data/movies.csv")
 movies = movies[movies["message"] != "movie not found"]
 
+PROV_PATH = f"models/{os.getenv('MODEL_VERSION')}_provenance.json"
+try:
+    with open(PROV_PATH, "r") as f:
+        PROVENANCE = json.load(f)
+except Exception:
+    PROVENANCE = {}
+
 # -----------------------------------------------------------------------------
 # Prometheus metrics
 # -----------------------------------------------------------------------------
@@ -138,7 +145,12 @@ def recommend(user_id: int):
                     "movie_ids": top_movie_strings,
                     "tmdb_ids": tmdb_ids,
                     "latency_ms": latency_ms,
-                    "status": "success"
+                    "status": "success",
+                    "model_version": os.getenv("MODEL_VERSION"),
+                    "deployment_color": os.getenv("DEPLOYMENT_COLOR"),
+                    "pipeline_git_sha": PROVENANCE.get("pipeline_git_sha"),
+                    "training_data": PROVENANCE.get("training_data"),
+                    "framework_versions": PROVENANCE.get("framework_versions")
                 }))
 
                 # prometheus metrics
@@ -156,7 +168,7 @@ def recommend(user_id: int):
                     "user_id": user_id,
                     "status": "user_not_found",
                     "latency_ms": latency_ms,
-                    "message": user_data["message"]
+                    "message": user_data["message"],
                 }))
                 _observe_latency(endpoint_name, start_time)
                 _inc_request("GET", endpoint_name, 404)
