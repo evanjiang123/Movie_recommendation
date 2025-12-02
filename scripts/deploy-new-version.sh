@@ -35,7 +35,7 @@ echo
 
 echo "Running smoke test via load balancer..."
 sleep 5
-if ! curl -fs http://localhost:8082/health >/dev/null 2>&1; then
+if ! curl -fs http://localhost:8080/health >/dev/null 2>&1; then
     echo "Smoke test failed. Rolling back."
     docker stop recommender-$TARGET || true
     exit 1
@@ -46,25 +46,8 @@ echo "Phase 1: 75% $CURRENT / 25% $TARGET"
 sleep 30
 
 echo "Phase 2: 50% / 50%"
-cat > /tmp/nginx-equal.conf <<'EOF'
-events { worker_connections 1024; }
-http {
-    upstream recommender_backend {
-        least_conn;
-        server recommender-blue:8080 weight=1 max_fails=3 fail_timeout=30s;
-        server recommender-green:8080 weight=1 max_fails=3 fail_timeout=30s;
-    }
-    server {
-        listen 80;
-        location /nginx-health { return 200 "healthy\n"; add_header Content-Type text/plain; }
-        location / {
-            proxy_pass http://recommender_backend;
-            proxy_set_header Host $host;
-        }
-    }
-}
-EOF
-docker cp /tmp/nginx-equal.conf recommender-loadbalancer:/etc/nginx/nginx.conf
+
+cp nginx-equal.conf nginx-blue-primary.conf
 docker exec recommender-loadbalancer nginx -s reload || docker restart recommender-loadbalancer
 sleep 30
 

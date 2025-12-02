@@ -67,10 +67,10 @@ services:
     container_name: online_evaluator
     environment:
       KAFKA_BROKER: ${KAFKA_BROKER:-fall2025-comp585.cs.mcgill.ca:9092}
-      RECOMMENDATION_LOG_FILE: ${RECOMMENDATION_LOG_FILE:-/recommendation-logs/recommendations.log}
+      RECOMMENDATION_LOG_FILE: ${RECOMMENDATION_LOG_FILE:-/app/logs/recommendations.log}
     volumes:
       - metrics_data:/metrics-data
-      - recommendation_logs:/recommendation-logs:ro
+      - recommendation_logs:/app/logs:ro
     restart: unless-stopped
 
 networks:

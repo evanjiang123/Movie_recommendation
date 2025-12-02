@@ -22,13 +22,11 @@ else
 fi
 
 echo "Reloading recommender-loadbalancer..."
-docker cp "$HOST_CONF" recommender-loadbalancer:/tmp/nginx.conf
-docker exec recommender-loadbalancer sh -c 'cat /tmp/nginx.conf > /etc/nginx/nginx.conf'
-docker exec recommender-loadbalancer rm -f /tmp/nginx.conf
+cp "$HOST_CONF" nginx-blue-primary.conf
 docker exec recommender-loadbalancer nginx -s reload >/dev/null 2>&1 || docker restart recommender-loadbalancer
 
 sleep 2
-if curl -fs http://localhost:8082/nginx-health >/dev/null 2>&1; then
+if curl -fs http://localhost:8080/nginx-health >/dev/null 2>&1; then
     echo "Traffic switch complete."
 else
     echo "Warning: load balancer health endpoint not responding yet."
